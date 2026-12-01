@@ -1,0 +1,92 @@
+YT Playlist MDM - third-party notices
+=====================================
+
+YT Playlist MDM is licensed under the GNU General Public License,
+version 3 or (at your option) any later version (GPL-3.0-or-later).
+
+This file lists the third-party components distributed with the Windows
+build. It is a notice file, not a license. The complete license texts are
+available from the projects below and from the `licenses` folder in the
+installed app.
+
+Application and bundled engine
+------------------------------
+- YT Playlist MDM
+  Copyright (C) 2026 Rockstar-1281
+  License: GPL-3.0-or-later
+  Source: https://github.com/Rockstar-1281/yt-playlist-mdm
+
+- Mister Download Manager engine (mdm-video-engine)
+  Copyright the Mister Download Manager contributors
+  License: GPL-3.0-or-later
+  Source: https://github.com/anefzaoui/misterdownloadmanager
+  The engine is built from MDM commit
+  9eac50c6a9205bcfcf741b58a439aed8fee75f11. See `engine/LICENSE`,
+  `engine/BUILD.txt` and `engine/src/` for the source and build details.
+
+Python runtime and GUI
+----------------------
+- Python
+  Copyright the Python Software Foundation
+  License: PSF-2.0
+  https://www.python.org/
+
+- PyQt6 and PyQt6-sip
+  Copyright Riverbank Computing Limited
+  License: GPL-3.0 (PyQt6) / BSD-2-Clause-style SIP license (PyQt6-sip)
+  https://riverbankcomputing.com/software/pyqt/
+  PyQt6 is used under the GPLv3. A commercial PyQt license is available from
+  Riverbank Computing for closed-source use.
+
+- Qt 6
+  Copyright The Qt Company Ltd. and contributors
+  License: LGPL-3.0 / GPL-3.0 / commercial
+  https://www.qt.io/
+  Qt libraries are dynamically linked and can be replaced in the installed
+  `PyQt6\Qt6\bin` folder.
+
+Download and media helpers
+--------------------------
+- yt-dlp
+  Copyright the yt-dlp contributors
+  License: Unlicense
+  https://github.com/yt-dlp/yt-dlp
+
+- FFmpeg and FFprobe (BtbN FFmpeg-Builds, GPL shared Windows build)
+  Copyright the FFmpeg developers
+  License: GPL-3.0-or-later (this build is GPL-enabled)
+  https://ffmpeg.org/
+  Build: https://github.com/BtbN/FFmpeg-Builds
+  Corresponding source: https://ffmpeg.org/download.html and the BtbN
+  FFmpeg-Builds releases at https://github.com/BtbN/FFmpeg-Builds/releases
+
+- Deno
+  Copyright the Deno authors
+  License: MIT
+  https://github.com/denoland/deno
+
+- certifi
+  Copyright Kenneth Reitz and contributors
+  License: MPL-2.0
+  https://github.com/certifi/python-certifi
+
+Build tooling (not part of the application runtime)
+---------------------------------------------------
+- PyInstaller
+  Copyright the PyInstaller contributors
+  License: GPL-2.0-or-later with a special exception for bootloaders
+  https://pyinstaller.org/
+
+- Inno Setup
+  Copyright Jordan Russell and Martijn Laan
+  License: Inno Setup License (freeware; distribution permitted)
+  https://jrsoftware.org/isinfo.php
+
+- Pillow
+  Copyright the Pillow contributors
+  License: HPND
+  https://python-pillow.org/
+
+Source code for the GPL components is available from the links above. If you
+need a copy of the corresponding source for a binary you received, open an
+issue at https://github.com/Rockstar-1281/yt-playlist-mdm/issues.

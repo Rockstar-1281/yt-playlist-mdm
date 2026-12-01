@@ -1,0 +1,109 @@
+:root {
+  color-scheme: dark;
+  --bg: #0b0f15;
+  --panel: #10141c;
+  --line: #2a3546;
+  --text: #e8eef7;
+  --muted: #94a3b8;
+  --red: #ef4444;
+  --green: #86efac;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  width: 320px;
+  margin: 0;
+  padding: 14px;
+  background: var(--panel);
+  color: var(--text);
+  font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+header img { border-radius: 7px; }
+
+header div { display: flex; flex-direction: column; min-width: 0; }
+header strong { font-size: 14px; letter-spacing: .1px; }
+header span { color: var(--muted); font-size: 11px; }
+header span.ready { color: var(--green); }
+header span.offline { color: #fca5a5; }
+
+main { display: flex; flex-direction: column; }
+
+#pageInfo {
+  margin: 0 0 10px;
+  padding: 9px 10px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+label {
+  color: var(--muted);
+  font-size: 11px;
+  margin-bottom: 4px;
+}
+
+select {
+  width: 100%;
+  padding: 8px;
+  margin-bottom: 10px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font: inherit;
+}
+
+.actions { display: flex; gap: 8px; }
+
+button {
+  flex: 1;
+  padding: 9px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #17202d;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button.primary { background: var(--red); border-color: var(--red); color: #fff; }
+button:hover:not(:disabled) { filter: brightness(1.08); }
+button:disabled { opacity: .5; cursor: default; }
+
+button.link {
+  flex: none;
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 11px;
+  text-align: left;
+  text-decoration: underline;
+}
+
+#status {
+  min-height: 18px;
+  margin: 9px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+#status.error { color: #fca5a5; }
+#status.ok { color: var(--green); }

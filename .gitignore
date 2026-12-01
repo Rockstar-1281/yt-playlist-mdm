@@ -6,6 +6,12 @@ venv/
 env/
 dist/
 build/
+bin/
+vendor/
+release/
+.venv-build/
+*.pem
+changes.patch
 .idea/
 .vscode/
 .DS_Store

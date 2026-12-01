@@ -1,0 +1,43 @@
+{
+  "manifest_version": 3,
+  "name": "YT Playlist → Mister Download Manager",
+  "version": "0.2.0",
+  "description": "Send YouTube playlists and videos to the YT Playlist MDM desktop app.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzw8f0hiBPooGy+jdJw6jorZ2YLLdF8DHHqyJ586ifN2PUGPE0AfWJ+bZHleO2XAw99TJFRCKNkGSMS+50oE409JvQzc36z4uBU9MOdZT9F+cobhQDbrp2GPogciWm2AnMfMbGJKZxP5/r1YIQpdlfuvmCX2UUW5dEFLPcCYy1Im6cuQ4tP1stItn4oIS5Q6G23txQEKecK9/E/yiSQ0BUk4lm0GTuwH3kqyQwMX1I7EAE8bYhflOGGdoOWc5oe6nOU19pq33GmIFin2Y0zwd2U3vEyw3v1ZHQCsWKKuHdBE87uYwiSU0uNp+7XnquEZLAn7Jj25ZDk//bzKTf024ZwIDAQAB",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "Send to YT Playlist MDM",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": ["activeTab", "storage"],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "https://www.youtube.com/*",
+    "https://m.youtube.com/*",
+    "https://music.youtube.com/*",
+    "https://youtu.be/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://m.youtube.com/*",
+        "https://music.youtube.com/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

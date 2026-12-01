@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YT Playlist MDM</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <img src="icons/icon32.png" alt="" width="28" height="28">
+    <div>
+      <strong>YT Playlist MDM</strong>
+      <span id="appState">Checking the app…</span>
+    </div>
+  </header>
+  <main>
+    <p id="pageInfo">Reading the active tab…</p>
+    <label for="quality">Quality</label>
+    <select id="quality"></select>
+    <div class="actions">
+      <button id="download" class="primary" type="button" disabled>Download playlist</button>
+      <button id="fetch" type="button" disabled>Open list in app</button>
+    </div>
+    <button id="retry" class="link" type="button">Check again</button>
+    <p id="status" role="status" aria-live="polite"></p>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>
