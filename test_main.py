@@ -41,6 +41,16 @@ def test_sanitize_name_truncates():
     assert len(app.sanitize_name("x" * 500, max_len=50)) == 50
 
 
+def test_find_ffmpeg_exe_resolves_directory(tmp_path, monkeypatch):
+    executable = tmp_path / ("ffmpeg.exe" if app.IS_WIN else "ffmpeg")
+    executable.write_bytes(b"")
+    monkeypatch.setattr(app, "find_ffmpeg", lambda: str(tmp_path))
+    assert app.find_ffmpeg_exe() == str(executable)
+
+    monkeypatch.setattr(app, "find_ffmpeg", lambda: None)
+    assert app.find_ffmpeg_exe() is None
+
+
 @pytest.mark.parametrize("seconds, expected", [
     (59, "0:59"), (61, "1:01"), (3600, "1:00:00"), (3725, "1:02:05"),
     (0, "—"), (-5, "—"), (None, "—"), ("abc", "—"), ("90.7", "1:30"),

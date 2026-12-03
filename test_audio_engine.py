@@ -80,6 +80,19 @@ def test_decoder_reads_audio(tmp_path):
         decoder.stop()
 
 
+def test_engine_accepts_ffmpeg_directory(qt_app, tmp_path):
+    assert ae.resolve_ffmpeg_path(str(FFMPEG.parent)) == str(FFMPEG)
+    engine = ae.AudioEngine(
+        audio_enabled=False, ffmpeg_path=str(FFMPEG.parent))
+    try:
+        path = make_wav(tmp_path / "tone.wav", seconds=0.4)
+        engine.play(path, duration=0.4)
+        assert engine.state == "playing"
+        assert engine.ffmpeg_path() == str(FFMPEG)
+    finally:
+        engine.stop()
+
+
 def test_engine_play_and_render(engine, tmp_path):
     path = make_wav(tmp_path / "tone.wav", seconds=0.6)
     engine.play(path, duration=0.6)

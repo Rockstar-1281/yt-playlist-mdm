@@ -74,6 +74,23 @@ def default_ffmpeg_path() -> str:
     return "ffmpeg"
 
 
+def resolve_ffmpeg_path(value) -> str:
+    """Accept either an ffmpeg executable or the directory containing it."""
+    raw = str(value or "").strip()
+    if not raw:
+        return default_ffmpeg_path()
+    candidate = Path(raw)
+    try:
+        if candidate.is_dir():
+            executable = candidate / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg")
+            if executable.is_file():
+                return str(executable)
+            return default_ffmpeg_path()
+    except OSError:
+        pass
+    return raw
+
+
 def _ffprobe_for(ffmpeg_path: str) -> str:
     path = Path(ffmpeg_path)
     stem = "ffprobe.exe" if os.name == "nt" else "ffprobe"
@@ -419,7 +436,7 @@ class AudioEngine(QObject):
         audio_enabled: bool = True,
     ) -> None:
         super().__init__(parent)
-        self._ffmpeg = str(ffmpeg_path or default_ffmpeg_path())
+        self._ffmpeg = resolve_ffmpeg_path(ffmpeg_path)
         self._audio_enabled = bool(audio_enabled)
         self._device_name = ""
         self._sample_rate = 48000
@@ -464,7 +481,7 @@ class AudioEngine(QObject):
 
     # -- configuration -----------------------------------------------------
     def set_ffmpeg_path(self, path: str) -> None:
-        self._ffmpeg = str(path or "ffmpeg")
+        self._ffmpeg = resolve_ffmpeg_path(path)
         self._probe_cache.clear()
 
     def ffmpeg_path(self) -> str:
@@ -582,7 +599,7 @@ class AudioEngine(QObject):
         self._no_next = False
         ready = self._active.wait_for_buffer(int(self._sample_rate * 0.2), 1.5)
         if self._active.error:
-            message = f"Could not start audio: {self._active.error}"
+            message = f"Could not start playback with FFmpeg: {self._active.error}"
             self.error.emit(message)
             self._stop_decoders()
             self._state = "stopped"

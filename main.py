@@ -1182,6 +1182,20 @@ def find_ffmpeg() -> Optional[str]:
     return None
 
 
+def find_ffmpeg_exe() -> Optional[str]:
+    """Return the ffmpeg executable path, not just its directory."""
+    directory = find_ffmpeg()
+    if not directory:
+        return None
+    executable = Path(directory) / ("ffmpeg.exe" if IS_WIN else "ffmpeg")
+    try:
+        if executable.is_file():
+            return str(executable)
+    except OSError:
+        pass
+    return None
+
+
 def find_js_runtime() -> Optional[str]:
     """Return a yt-dlp supported JS runtime name, or None."""
     for bundled in (
@@ -3552,7 +3566,7 @@ class MainWindow(QMainWindow):
                 self.config,
                 config_dir(),
                 self._tokens,
-                ffmpeg_path=find_ffmpeg(),
+                ffmpeg_path=find_ffmpeg_exe(),
                 parent=self,
             )
         except Exception as exc:  # noqa: BLE001 - music is optional
