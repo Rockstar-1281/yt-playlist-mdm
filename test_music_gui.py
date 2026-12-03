@@ -133,28 +133,44 @@ def test_player_bar_reflects_state(qapp, tokens):
     assert "Artist" in bar.artist_label.text()
 
     bar.set_state("playing")
-    assert bar.play_btn.text() == "⏸"
+    assert bar.play_btn.text() == ""
+    assert bar.play_btn.icon().isNull() is False
+    assert bar.play_btn.accessibleName() == "Pause"
     bar.set_position(30.0, 125.0)
     assert bar.elapsed_label.text() == "0:30"
     assert bar.duration_label.text() == "2:05"
 
     seeks: list[float] = []
     bar.seek_requested.connect(seeks.append)
+    bar._seek_pressed()
     bar.seek.setValue(61000)
+    assert seeks == []
     bar._seek_released()
     assert seeks == [61.0]
 
+    seeks.clear()
+    bar.seek.setValue(30000)
+    assert seeks == [30.0]
+
+    assert bar.seek.accessibleName() == "Playback position"
+    assert bar.volume.accessibleName() == "Volume"
     bar.set_volume(42)
     assert bar.volume.value() == 42
     bar.set_shuffle(True)
     assert bar.shuffle is True
+    assert bar.shuffle_btn.property("iconName") == "shuffle"
+    assert bar.shuffle_btn.accessibleDescription() == "On"
     bar.set_repeat("one")
     assert bar.repeat == "one"
-    assert bar.repeat_btn.text() == "🔂"
+    assert bar.repeat_btn.property("iconName") == "repeat-one"
+    assert bar.repeat_btn.accessibleDescription() == "one"
     bar.set_speed(1.5)
     assert bar.speed == 1.5
+    assert "1.5" in bar.speed_btn.accessibleName()
     bar.set_sleep("15 min")
     assert "15" in bar.sleep_btn.text()
+    assert bar.sleep_btn.property("iconName") == "moon"
+    assert bar.eq_btn.property("iconName") == "equalizer"
     bar.set_sleep("")
 
     bar.clear_now_playing()
@@ -168,6 +184,12 @@ def test_equalizer_dialog_roundtrip(qapp, tokens):
     dialog.changed.connect(changed.append)
 
     gains = [1, 2, 3, 4, 5, 0, -1, -2, -3, -4]
+    assert dialog.preset_combo.accessibleName() == "Equalizer preset"
+    assert dialog.preamp.accessibleName() == "Preamp gain"
+    assert dialog.crossfade_spin.accessibleName() == "Crossfade duration"
+    assert dialog.output_combo.accessibleName() == "Output device"
+    assert dialog._band_sliders[0].accessibleName() == f"Equalizer band {music_ui.EQ_FREQS[0]} Hz"
+
     dialog.set_values(gains, 3.0, 3.5, False, False, False, "")
     values = dialog.values()
     assert values["gains"] == gains

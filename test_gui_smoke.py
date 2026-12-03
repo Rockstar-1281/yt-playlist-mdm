@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import main as app  # noqa: E402
 from browser_bridge import EXTENSION_ID, BridgeServer  # noqa: E402
+from PyQt6.QtCore import QObject, Qt, pyqtSignal  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
 
@@ -54,6 +55,17 @@ def _load(win, ids=("a1", "b2")):
 def test_window_builds_without_detecting_mdm_twice(window):
     assert window.mdm_tool is None
     assert window.engine_label.text() == "yt-dlp fallback"
+
+
+def test_footer_controls_fit_at_minimum_window_size(window):
+    _load(window)
+    window.resize(window.minimumSize())
+    window.show()
+    QApplication.processEvents()
+
+    assert window.footer_card.height() >= window.footer_card.minimumHeight()
+    assert window.stop_btn.height() >= 20
+    assert window.footer_card.geometry().bottom() <= window.downloads_page.height()
 
 
 def test_playlist_load_marks_songs_already_in_the_folder(window, tmp_path):
@@ -178,6 +190,90 @@ def test_finished_download_is_recorded_in_the_archive(window, tmp_path):
     out.write_bytes(b"data")
     window._on_done(keys[1], str(out))
     assert app.DownloadArchive(out.parent).lookup("b2") == str(out)
+
+
+def test_summary_reports_hidden_checked_tracks(window):
+    keys = _load(window)
+    window._filter_text = "title b2"
+    window._refresh_summary()
+
+    assert window.summary_badge.text() == "2 selected · 1 hidden"
+    assert window.filter_count.text() == "Showing 1 of 2"
+
+
+def test_batch_summary_covers_only_started_tracks(window):
+    keys = _load(window)
+    assert window._start_downloads([keys[0]]) is True
+
+    assert tuple(window.session.batch.jobs) == (keys[0],)
+    window._refresh_footer()
+    assert window.batch_label.text() == "0 of 1 downloads complete"
+
+
+def test_failed_fetch_keeps_previous_list(window, monkeypatch):
+    keys = _load(window)
+    monkeypatch.setattr(app.QMessageBox, "exec", lambda _box: 0)
+
+    window._on_playlist_failed("network exploded")
+
+    assert window._order == keys
+    assert set(window._items) == set(keys)
+    assert window._status[keys[0]] == "Pending"
+
+
+def test_cancelled_fetch_does_not_show_error_box(window, monkeypatch):
+    calls: list[bool] = []
+    monkeypatch.setattr(app.QMessageBox, "exec", lambda _box: calls.append(True))
+
+    window._on_playlist_failed("cancelled by user")
+
+    assert calls == []
+
+
+class _FakeFetcher(QObject):
+    loaded = pyqtSignal(list, str)
+    failed = pyqtSignal(str)
+    warning = pyqtSignal(str)
+    finished = pyqtSignal()
+
+    def __init__(self, url, cookies, parent=None):
+        super().__init__(parent)
+        self.url = url
+        self.cookies = cookies
+        self.cancelled = False
+
+    def isRunning(self):  # noqa: N802 - Qt naming
+        return True
+
+    def start(self):
+        pass
+
+    def cancel(self):
+        self.cancelled = True
+
+
+def test_fetch_button_offers_and_performs_cancellation(window, monkeypatch):
+    monkeypatch.setattr(app, "PlaylistFetcher", _FakeFetcher)
+    window.url_edit.setText("https://youtu.be/abc")
+
+    window._fetch_playlist()
+
+    assert window.fetch_btn.text() == "Cancel loading"
+    fetcher = window._fetcher
+    assert fetcher is not None
+    window._fetch_playlist()
+    assert fetcher.cancelled is True
+    assert window.statusBar().currentMessage() == "Cancelling fetch…"
+    window._fetcher = None
+    window._fetching = False
+
+
+def test_download_title_uses_bold_font_role(window):
+    _load(window)
+    index = window.table.model().index(0, 1)
+    font = index.data(Qt.ItemDataRole.FontRole)
+    assert font is not None
+    assert font.bold() is True
 
 
 def test_build_settings_survives_junk_config(window):

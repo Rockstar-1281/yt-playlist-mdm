@@ -120,6 +120,7 @@ from PyQt6.QtWidgets import (
     QFileDialog,
     QFormLayout,
     QFrame,
+    QScrollArea,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -148,6 +149,9 @@ from audio_engine import MAX_CROSSFADE
 from browser_bridge import EXTENSION_ID, BridgeServer, is_youtube_url, parse_protocol_url
 from music_ui import MusicController
 from version import APP_VERSION
+from download_state import DownloadSession, job_field
+from table_views import RecordTable, DownloadDelegate
+from ui_icons import icon
 
 try:
     import winreg
@@ -261,16 +265,22 @@ THEMES = {
         "emerald_hover": "#34D399",
         "emerald_soft": "#123326",
         "on_emerald": "#052E1C",
-        "blue": "#3B82F6",
-        "blue_hover": "#60A5FA",
+        "success_text": "#34D399",
+        "blue": "#2563EB",
+        "blue_hover": "#1D4ED8",
         "blue_soft": "#16283F",
         "on_blue": "#FFFFFF",
+        "info_text": "#60A5FA",
+        "link": "#60A5FA",
         "red": "#EF4444",
         "red_hover": "#F87171",
         "red_soft": "#33201F",
         "on_red": "#FFFFFF",
+        "danger_text": "#F87171",
         "amber": "#F59E0B",
         "amber_soft": "#332B17",
+        "warning_text": "#FBBF24",
+        "focus": "#60A5FA",
         "muted_soft": "#242424",
         "selection": "#23324A",
         "input": "#171717",
@@ -287,19 +297,25 @@ THEMES = {
         "muted": "#64748B",
         "faint": "#94A3B8",
         "emerald": "#10B981",
-        "emerald_hover": "#059669",
+        "emerald_hover": "#0EA371",
         "emerald_soft": "#E6F7F1",
-        "on_emerald": "#053B27",
-        "blue": "#3B82F6",
-        "blue_hover": "#2563EB",
+        "on_emerald": "#052E1C",
+        "success_text": "#047857",
+        "blue": "#2563EB",
+        "blue_hover": "#1D4ED8",
         "blue_soft": "#E8F0FE",
         "on_blue": "#FFFFFF",
+        "info_text": "#2563EB",
+        "link": "#2563EB",
         "red": "#EF4444",
         "red_hover": "#DC2626",
         "red_soft": "#FDECEC",
         "on_red": "#FFFFFF",
+        "danger_text": "#B91C1C",
         "amber": "#D97706",
         "amber_soft": "#FEF3E2",
+        "warning_text": "#B45309",
+        "focus": "#2563EB",
         "muted_soft": "#EEF1F5",
         "selection": "#DBEAFE",
         "input": "#FFFFFF",
@@ -327,15 +343,15 @@ def status_label(status: str) -> str:
 
 def status_palette(status: str, t: dict) -> tuple[str, str]:
     if status == "Complete":
-        return t["emerald"], t["emerald_soft"]
+        return t["success_text"], t["emerald_soft"]
     if status == "Downloading":
-        return t["blue"], t["blue_soft"]
+        return t["info_text"], t["blue_soft"]
     if status == "Error":
-        return t["red"], t["red_soft"]
+        return t["danger_text"], t["red_soft"]
     if status == "Paused":
-        return t["amber"], t["amber_soft"]
+        return t["warning_text"], t["amber_soft"]
     if status == "Queued":
-        return t["blue"], t["blue_soft"]
+        return t["info_text"], t["blue_soft"]
     return t["muted"], t["muted_soft"]
 
 
@@ -355,16 +371,16 @@ QLabel#brandSub {{ color: {t['muted']}; font-size: 12px; }}
 QLabel#summaryTitle {{ font-size: 15px; font-weight: 700; color: {t['text']}; }}
 QLabel#summaryMeta {{ color: {t['muted']}; font-size: 12px; }}
 QLabel#summaryBadge {{
-    background-color: {t['emerald_soft']}; color: {t['emerald']};
-    border: 1px solid {t['emerald']}; border-radius: 11px;
+    background-color: {t['emerald_soft']}; color: {t['success_text']};
+    border: 1px solid {t['success_text']}; border-radius: 11px;
     padding: 4px 12px; font-weight: 700; font-size: 11px;
 }}
 QLabel#batchLabel {{ font-weight: 700; color: {t['text']}; }}
 QLabel#muted {{ color: {t['muted']}; }}
 QLabel#filterCount {{ color: {t['muted']}; font-size: 11px; }}
 QLabel#banner {{
-    background-color: {t['amber_soft']}; color: {t['amber']};
-    border: 1px solid {t['amber']}; border-radius: 8px; padding: 8px 12px;
+    background-color: {t['amber_soft']}; color: {t['warning_text']};
+    border: 1px solid {t['warning_text']}; border-radius: 8px; padding: 8px 12px;
 }}
 QLabel#status {{ color: {t['muted']}; }}
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{
@@ -410,6 +426,8 @@ QPushButton {{
 }}
 QPushButton:hover {{ background-color: {t['hover']}; }}
 QPushButton:pressed {{ background-color: {t['surface_alt']}; }}
+QPushButton:focus {{ border-color: {t['focus']}; }}
+QPushButton#ghost:focus {{ border: 1px solid {t['focus']}; }}
 QPushButton:disabled {{
     color: {t['faint']}; border-color: {t['border']};
     background-color: {t['surface_alt']};
@@ -436,7 +454,7 @@ QPushButton#accent:disabled {{
     color: {t['faint']};
 }}
 QPushButton#danger {{
-    background-color: transparent; border-color: {t['red']}; color: {t['red']};
+    background-color: transparent; border-color: {t['danger_text']}; color: {t['danger_text']};
 }}
 QPushButton#danger:hover {{ background-color: {t['red_soft']}; }}
 QPushButton#danger:disabled {{
@@ -449,17 +467,18 @@ QPushButton#ghost {{
 QPushButton#ghost:hover {{
     background-color: {t['hover']}; color: {t['text']};
 }}
-QTableWidget {{
+QTableView {{
     background-color: {t['surface']}; alternate-background-color: {t['surface_alt']};
     border: 1px solid {t['border']}; border-radius: 10px;
     gridline-color: transparent; outline: none;
     selection-background-color: {t['selection']}; selection-color: {t['text']};
 }}
-QTableWidget::item {{
+QTableView:focus {{ border-color: {t['focus']}; }}
+QTableView::item {{
     padding: 6px 8px; border-bottom: 1px solid {t['border']};
 }}
-QTableWidget::item:hover {{ background-color: {t['hover']}; }}
-QTableWidget::item:selected {{ background-color: {t['selection']}; color: {t['text']}; }}
+QTableView::item:hover {{ background-color: {t['hover']}; }}
+QTableView::item:selected {{ background-color: {t['selection']}; color: {t['text']}; }}
 QHeaderView {{ background: transparent; }}
 QHeaderView::section {{
     background-color: {t['surface']}; color: {t['muted']}; border: none;
@@ -535,7 +554,7 @@ def build_palette(t: dict) -> QPalette:
     palette.setColor(role.ToolTipBase, QColor(t["surface_raised"]))
     palette.setColor(role.ToolTipText, QColor(t["text"]))
     palette.setColor(role.PlaceholderText, QColor(t["muted"]))
-    palette.setColor(role.Link, QColor(t["blue"]))
+    palette.setColor(role.Link, QColor(t["link"]))
     palette.setColor(role.Light, QColor(t["border_strong"]))
     palette.setColor(role.Midlight, QColor(t["border"]))
     palette.setColor(role.Mid, QColor(t["border_strong"]))
@@ -2269,7 +2288,7 @@ def wrap_cell(widget: QWidget, align=Qt.AlignmentFlag.AlignCenter,
     return wrapper
 
 
-class PlaylistTable(QTableWidget):
+class PlaylistTable(RecordTable):
     hover_left = pyqtSignal()
 
     def leaveEvent(self, event) -> None:  # noqa: N802 - Qt naming
@@ -2645,12 +2664,28 @@ class SettingsDialog(QDialog):
     def __init__(self, config: dict, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Settings")
-        self.setMinimumWidth(560)
+        self.setMinimumWidth(520)
+        screen = self.screen().availableGeometry()
+        self.resize(min(720, screen.width()-40), min(600, screen.height()-60))
         self._config = dict(config)
         self._tokens = theme_tokens(str(self._config.get("theme", "dark")))
 
-        form = QFormLayout()
-        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        self.sections = QTabWidget()
+        forms = {}
+        for name in ("Downloads", "Music", "Browser", "Appearance", "Advanced"):
+            page = QWidget()
+            section_form = QFormLayout(page)
+            section_form.setContentsMargins(16, 16, 16, 16)
+            section_form.setVerticalSpacing(16)
+            section_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+            section_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QFrame.Shape.NoFrame)
+            scroll.setWidget(page)
+            self.sections.addTab(scroll, name)
+            forms[name] = section_form
+        form = forms["Advanced"]
 
         # --- MDM CLI --- #
         self.mdm_edit = QLineEdit(self._config.get("mdm_cli", "auto"))
@@ -2663,13 +2698,14 @@ class SettingsDialog(QDialog):
         mdm_row.addWidget(self.mdm_edit, 1)
         mdm_row.addWidget(browse_mdm)
         mdm_row.addWidget(validate_btn)
-        form.addRow("Mister Download Manager CLI:", mdm_row)
+        form.addRow("Engine executable:", mdm_row)
 
         self.mdm_status = QLabel("")
         self.mdm_status.setObjectName("status")
         self.mdm_status.setWordWrap(True)
         form.addRow("", self.mdm_status)
 
+        form = forms["Downloads"]
         # --- Output folder --- #
         self.output_edit = QLineEdit(self._config.get("output_dir", ""))
         browse_out = QPushButton("Browse…")
@@ -2679,6 +2715,7 @@ class SettingsDialog(QDialog):
         out_row.addWidget(browse_out)
         form.addRow("Save downloads to:", out_row)
 
+        form = forms["Advanced"]
         # --- Engine --- #
         self.engine_combo = QComboBox()
         self.engine_combo.addItem("MDM video-get (recommended)", "video-get")
@@ -2693,6 +2730,7 @@ class SettingsDialog(QDialog):
         )
         form.addRow("Download engine:", self.engine_combo)
 
+        form = forms["Downloads"]
         # --- Format --- #
         self.format_combo = QComboBox()
         for key, label in FORMAT_LABELS.items():
@@ -2705,16 +2743,18 @@ class SettingsDialog(QDialog):
         )
         form.addRow("Default quality:", self.format_combo)
 
+        form = forms["Advanced"]
         # --- Connections / concurrency --- #
         self.connections_spin = ThemedSpinBox()
         self.connections_spin.setRange(1, 128)
         self.connections_spin.setValue(safe_int(self._config.get("connections"), 8, 1, 128))
-        form.addRow("Connections per video (MDM -c):", self.connections_spin)
+        form.addRow("Connections per download:", self.connections_spin)
 
+        form = forms["Downloads"]
         self.concurrency_spin = ThemedSpinBox()
         self.concurrency_spin.setRange(1, 4)
         self.concurrency_spin.setValue(safe_int(self._config.get("concurrency"), 2, 1, 4))
-        form.addRow("Videos at once:", self.concurrency_spin)
+        form.addRow("Simultaneous downloads:", self.concurrency_spin)
 
         self.skip_check = QCheckBox(
             "Skip videos already downloaded in any playlist folder"
@@ -2727,6 +2767,7 @@ class SettingsDialog(QDialog):
         )
         form.addRow("", self.skip_check)
 
+        form = forms["Music"]
         # --- Music player --- #
         music_heading = QLabel("Music player")
         music_heading.setStyleSheet("font-weight: 700; margin-top: 8px;")
@@ -2786,6 +2827,7 @@ class SettingsDialog(QDialog):
         music_options.addStretch(1)
         form.addRow("", music_options)
 
+        form = forms["Downloads"]
         # --- Subtitles --- #
         self.subs_edit = QLineEdit(self._config.get("subs", ""))
         self.subs_edit.setPlaceholderText("e.g. en,fr (blank = no subtitles)")
@@ -2795,11 +2837,13 @@ class SettingsDialog(QDialog):
         self.embed_subs.setChecked(bool(self._config.get("embed_subs", False)))
         form.addRow("", self.embed_subs)
 
+        form = forms["Browser"]
         # --- Cookies --- #
         self.cookies_edit = QLineEdit(self._config.get("cookies_from_browser", ""))
         self.cookies_edit.setPlaceholderText("chrome / firefox / edge … (blank = none)")
         form.addRow("Cookies from browser:", self.cookies_edit)
 
+        form = forms["Browser"]
         # --- Browser extension --- #
         browser_heading = QLabel("Browser extension")
         browser_heading.setStyleSheet("font-weight: 700; margin-top: 8px;")
@@ -2817,6 +2861,7 @@ class SettingsDialog(QDialog):
         )
         form.addRow("", self.browser_ask_check)
 
+        form = forms["Appearance"]
         self.close_to_tray_check = QCheckBox(
             "Keep running in the notification area when the window is closed"
         )
@@ -2830,6 +2875,7 @@ class SettingsDialog(QDialog):
         self.startup_check.setEnabled(IS_WIN)
         form.addRow("", self.startup_check)
 
+        form = forms["Browser"]
         ext_row = QHBoxLayout()
         open_ext = QPushButton("Open extension folder")
         open_ext.clicked.connect(self._open_extension_folder)
@@ -2840,6 +2886,7 @@ class SettingsDialog(QDialog):
         ext_row.addStretch(1)
         form.addRow("Brave extension:", ext_row)
 
+        form = forms["Advanced"]
         # --- yt-dlp --- #
         self._updater: Optional[YtDlpUpdater] = None
         self.ytdlp_status = QLabel(f"yt-dlp {ytdlp_version()}")
@@ -2857,6 +2904,7 @@ class SettingsDialog(QDialog):
         ytdlp_row.addWidget(self.ytdlp_btn)
         form.addRow("yt-dlp:", ytdlp_row)
 
+        form = forms["Appearance"]
         # --- Theme --- #
         self.theme_combo = QComboBox()
         self.theme_combo.addItem("Dark", "dark")
@@ -2872,9 +2920,12 @@ class SettingsDialog(QDialog):
         buttons.rejected.connect(self.reject)
 
         layout = QVBoxLayout(self)
-        layout.addLayout(form)
-        layout.addStretch(1)
+        layout.addWidget(self.sections, 1)
         layout.addWidget(buttons)
+        self.buttons = buttons
+        self.output_edit.setAccessibleName("Download folder")
+        self.mdm_edit.setAccessibleName("Download engine executable")
+        self.crossfade_spin.setAccessibleName("Crossfade duration")
 
         tool = MdmLocator.detect(self._config.get("mdm_cli", "auto"))
         self._show_detected(tool)
@@ -2884,7 +2935,7 @@ class SettingsDialog(QDialog):
             return
         self.ytdlp_btn.setEnabled(False)
         self.ytdlp_status.setText("Updating yt-dlp…")
-        self.ytdlp_status.setStyleSheet(f"color: {self._tokens['amber']};")
+        self.ytdlp_status.setStyleSheet(f"color: {self._tokens['warning_text']};")
         self._updater = YtDlpUpdater(self)
         self._updater.succeeded.connect(self._on_update_ok)
         self._updater.failed.connect(self._on_update_failed)
@@ -2893,12 +2944,12 @@ class SettingsDialog(QDialog):
     def _on_update_ok(self, version: str) -> None:
         self.ytdlp_btn.setEnabled(True)
         self.ytdlp_status.setText(f"Installed yt-dlp {version}. Restart the app to use it.")
-        self.ytdlp_status.setStyleSheet(f"color: {self._tokens['emerald']};")
+        self.ytdlp_status.setStyleSheet(f"color: {self._tokens['success_text']};")
 
     def _on_update_failed(self, message: str) -> None:
         self.ytdlp_btn.setEnabled(True)
         self.ytdlp_status.setText(f"Update failed:\n{message}")
-        self.ytdlp_status.setStyleSheet(f"color: {self._tokens['red']};")
+        self.ytdlp_status.setStyleSheet(f"color: {self._tokens['danger_text']};")
 
     def done(self, result: int) -> None:  # noqa: N802 - Qt naming
         # Never close while pip is running: the QThread would be destroyed live.
@@ -2910,13 +2961,13 @@ class SettingsDialog(QDialog):
     def _show_detected(self, tool: Optional[MdmTool]) -> None:
         if tool:
             self.mdm_status.setText(f"Detected: {tool.exe}")
-            self.mdm_status.setStyleSheet(f"color: {self._tokens['emerald']};")
+            self.mdm_status.setStyleSheet(f"color: {self._tokens['success_text']};")
         else:
             self.mdm_status.setText(
                 "Mister Download Manager CLI or the bundled video engine was not found. "
                 "Downloads will use the slower yt-dlp fallback until a valid path is set."
             )
-            self.mdm_status.setStyleSheet(f"color: {self._tokens['amber']};")
+            self.mdm_status.setStyleSheet(f"color: {self._tokens['warning_text']};")
 
     def _browse_mdm(self) -> None:
         pattern = "Executable (*.exe);;All files (*)" if IS_WIN else "All files (*)"
@@ -2933,11 +2984,11 @@ class SettingsDialog(QDialog):
             tool = MdmLocator.resolve_tool(raw)
         if tool is None:
             self.mdm_status.setText("Executable not found at that path.")
-            self.mdm_status.setStyleSheet(f"color: {self._tokens['red']};")
+            self.mdm_status.setStyleSheet(f"color: {self._tokens['danger_text']};")
             return
         ok, message = MdmLocator.validate(tool)
         self.mdm_status.setText(message)
-        color = self._tokens["emerald"] if ok else self._tokens["red"]
+        color = self._tokens["success_text"] if ok else self._tokens["danger_text"]
         self.mdm_status.setStyleSheet(f"color: {color};")
         if ok:
             self.mdm_edit.setText(tool.exe)
@@ -3004,9 +3055,18 @@ class SettingsDialog(QDialog):
 # --------------------------------------------------------------------------- #
 
 class MainWindow(QMainWindow):
+    _items = job_field("item")
+    _checked = job_field("checked")
+    _status = job_field("status")
+    _progress = job_field("progress")
+    _paths = job_field("path")
+    _sizes = job_field("size")
+    _errors = job_field("error")
+
     def __init__(self, config: ConfigManager):
         super().__init__()
         self.config = config
+        self.session = DownloadSession()
         self._tokens = theme_tokens(str(config.get("theme", "dark")))
         self.mdm_tool: Optional[MdmTool] = None  # set by _refresh_mdm_state()
 
@@ -3050,10 +3110,12 @@ class MainWindow(QMainWindow):
 
         self._mono_font = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
         self._mono_font.setPointSize(9)
+        self._title_font = QFont(self.font())
+        self._title_font.setBold(True)
 
         self.setWindowTitle(self._base_window_title)
         self.resize(1180, 760)
-        self.setMinimumSize(940, 620)
+        self.setMinimumSize(800, 660)
 
         self.manager = DownloadManager(self)
         self.manager.progress.connect(self._on_progress)
@@ -3306,10 +3368,11 @@ class MainWindow(QMainWindow):
         url_row.setSpacing(8)
         self.url_edit = QLineEdit()
         self.url_edit.setPlaceholderText("Paste a YouTube playlist or video link…")
-        self.url_edit.setMinimumWidth(260)
+        self.url_edit.setMinimumWidth(160)
+        self.url_edit.setAccessibleName("YouTube playlist or video link")
         self.url_edit.setClearButtonEnabled(True)
         self.url_edit.returnPressed.connect(self._fetch_playlist)
-        self.fetch_btn = QPushButton("Fetch")
+        self.fetch_btn = QPushButton("Load link")
         self.fetch_btn.setObjectName("accent")
         self.fetch_btn.setMinimumWidth(78)
         self.fetch_btn.clicked.connect(self._fetch_playlist)
@@ -3323,6 +3386,7 @@ class MainWindow(QMainWindow):
             self.quality_combo.addItem(label, key)
         self._sync_quality_combo()
         self.quality_combo.setMinimumWidth(150)
+        self.quality_combo.setAccessibleName("Download quality")
         self.quality_combo.setToolTip(
             "Quality for the next download batch. Settings sets the default."
         )
@@ -3335,10 +3399,12 @@ class MainWindow(QMainWindow):
         self.output_btn.clicked.connect(self._change_output_dir)
         url_row.addWidget(self.url_edit, 1)
         url_row.addWidget(self.fetch_btn)
-        url_row.addWidget(self.download_btn)
-        url_row.addWidget(quality_label)
-        url_row.addWidget(self.quality_combo)
-        url_row.addWidget(self.output_btn)
+        options_row = QHBoxLayout()
+        options_row.setSpacing(8)
+        options_row.addWidget(self.download_btn)
+        options_row.addWidget(quality_label)
+        options_row.addWidget(self.quality_combo)
+        options_row.addWidget(self.output_btn)
         layout.addWidget(header)
 
         self.downloads_page = QWidget()
@@ -3352,6 +3418,9 @@ class MainWindow(QMainWindow):
         url_card_layout.setContentsMargins(14, 10, 14, 10)
         url_card_layout.setSpacing(0)
         url_card_layout.addLayout(url_row)
+        url_card_layout.addSpacing(10)
+        options_row.addStretch(1)
+        url_card_layout.addLayout(options_row)
         downloads_layout.addWidget(url_card)
 
         self.banner = QLabel()
@@ -3371,7 +3440,8 @@ class MainWindow(QMainWindow):
         summary_text.setSpacing(2)
         self.summary_title = QLabel("No playlist loaded")
         self.summary_title.setObjectName("summaryTitle")
-        self.summary_meta = QLabel("Fetch a playlist to see its tracks here.")
+        self.summary_meta = QLabel("Load a playlist to see its tracks here.")
+        self.summary_meta.setWordWrap(True)
         self.summary_meta.setObjectName("summaryMeta")
         summary_text.addWidget(self.summary_title)
         summary_text.addWidget(self.summary_meta)
@@ -3380,13 +3450,13 @@ class MainWindow(QMainWindow):
         self.summary_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
         summary_layout.addLayout(summary_text, 1)
         summary_layout.addWidget(self.summary_badge, 0, Qt.AlignmentFlag.AlignVCenter)
-        self.summary_card.hide()
         downloads_layout.addWidget(self.summary_card)
 
         filter_row = QHBoxLayout()
         filter_row.setSpacing(10)
         self.search_edit = QLineEdit()
         self.search_edit.setObjectName("search")
+        self.search_edit.setAccessibleName("Search downloads")
         self.search_edit.setPlaceholderText("Search tracks or channels…")
         self.search_edit.setClearButtonEnabled(True)
         self.search_edit.setMinimumWidth(220)
@@ -3399,7 +3469,11 @@ class MainWindow(QMainWindow):
         self.hide_long_check.toggled.connect(self._on_hide_long_changed)
         self.filter_count = QLabel("No tracks loaded")
         self.filter_count.setObjectName("filterCount")
+        self.clear_selection_btn = QPushButton("Clear all selections")
+        self.clear_selection_btn.setObjectName("ghost")
+        self.clear_selection_btn.clicked.connect(self._clear_selection)
         filter_row.addWidget(self.search_edit)
+        filter_row.addWidget(self.clear_selection_btn)
         filter_row.addStretch(1)
         filter_row.addWidget(self.hide_long_check)
         filter_row.addWidget(self.filter_count)
@@ -3410,6 +3484,8 @@ class MainWindow(QMainWindow):
             ["", "Title", "Duration", "Status", "Progress / Speed", ""]
         )
         self.table.setAccessibleName("Playlist tracks")
+        self.table.setItemDelegate(DownloadDelegate(self, self.table))
+        self.table.cellClicked.connect(lambda row, col: self._open_row_menu(self.table.key_at(row), self.table.viewport().mapToGlobal(self.table.visualRect(self.table.model().index(row, col)).bottomLeft())) if col == 5 else None)
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(48)
         self.table.verticalHeader().setMinimumSectionSize(44)
@@ -3435,15 +3511,16 @@ class MainWindow(QMainWindow):
         header_view.setSectionResizeMode(2, QHeaderView.ResizeMode.Fixed)
         self.table.setColumnWidth(2, 82)
         header_view.setSectionResizeMode(3, QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(3, 132)
+        self.table.setColumnWidth(3, 110)
         header_view.setSectionResizeMode(4, QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(4, 258)
+        self.table.setColumnWidth(4, 208)
         header_view.setSectionResizeMode(5, QHeaderView.ResizeMode.Fixed)
         self.table.setColumnWidth(5, 46)
 
         self.header_check = QCheckBox(header_view)
         self.header_check.setObjectName("headerCheck")
         self.header_check.setTristate(True)
+        self.header_check.setAccessibleName("Select all visible tracks")
         self.header_check.setFixedSize(20, 20)
         self.header_check.setStyleSheet(
             "QCheckBox { background: transparent; margin: 0; padding: 0; }"
@@ -3506,6 +3583,7 @@ class MainWindow(QMainWindow):
         footer_controls.addWidget(self.open_btn)
         footer_controls.addWidget(self.clear_btn)
         footer_layout.addLayout(footer_controls)
+        self.footer_card.setMinimumHeight(84)
         downloads_layout.addWidget(self.footer_card)
         self.footer_card.installEventFilter(self)
 
@@ -3697,12 +3775,12 @@ class MainWindow(QMainWindow):
     def _style_engine_label(self) -> None:
         if self.mdm_tool:
             text = "MDM ready"
-            foreground = self._tokens["emerald"]
+            foreground = self._tokens["success_text"]
             background = self._tokens["emerald_soft"]
             tip = f"Using {self.mdm_tool.exe}"
         else:
             text = "yt-dlp fallback"
-            foreground = self._tokens["amber"]
+            foreground = self._tokens["warning_text"]
             background = self._tokens["amber_soft"]
             tip = "Mister Download Manager was not found; the built-in yt-dlp engine will be used."
         self.engine_label.setText(text)
@@ -3719,7 +3797,7 @@ class MainWindow(QMainWindow):
         if self.mdm_tool:
             self.banner.hide()
             return
-        link_color = self._tokens["amber"]
+        link_color = self._tokens["warning_text"]
         self.banner.setText(
             "Mister Download Manager and the bundled video engine were not found "
             "or failed to start. Downloads will use the slower built-in yt-dlp "
@@ -3776,9 +3854,8 @@ class MainWindow(QMainWindow):
             )
             return
 
-        self._reset_results()
         self._fetching = True
-        self.fetch_btn.setText("Fetching…")
+        self.fetch_btn.setText("Cancel loading")
         self._refresh_actions()
         self._set_status("Fetching playlist metadata…")
 
@@ -3790,11 +3867,13 @@ class MainWindow(QMainWindow):
         self._fetcher.warning.connect(self._on_fetch_warning)
         self._fetcher.finished.connect(self._on_fetch_finished)
         self._fetcher.start()
+        self._refresh_summary()
         self.statusBar().showMessage("Reading playlist…")
 
     def _on_fetch_finished(self) -> None:
         self._fetching = False
-        self.fetch_btn.setText("Fetch")
+        self.fetch_btn.setText("Load link")
+        self._refresh_summary()
         sender = self.sender()
         if sender is self._fetcher:
             self._fetcher = None
@@ -3808,6 +3887,7 @@ class MainWindow(QMainWindow):
         self._toast.show_message(message, "warning")
 
     def _on_playlist_loaded(self, items: list, playlist_title: str) -> None:
+        self.session.batch = None
         self._playlist_title = str(playlist_title or "Playlist")
         self._playlist_dir = self._playlist_folder_path()
         self._items = {item.key: item for item in items}
@@ -3883,7 +3963,12 @@ class MainWindow(QMainWindow):
         if "cancel" in (message or "").lower():
             self._refresh_actions()
             return
-        QMessageBox.critical(self, "Playlist error", message)
+        box = QMessageBox(self)
+        box.setWindowTitle("Could not load this link")
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setText("Check the link and your connection, then try again. Your previous list is still available.")
+        box.setDetailedText(message)
+        box.exec()
         self._refresh_actions()
 
     # -- theme/filter helpers ----------------------------------------------
@@ -3936,10 +4021,19 @@ class MainWindow(QMainWindow):
 
     # -- summary / footer ---------------------------------------------------
     def _refresh_summary(self) -> None:
+        self.table.setVisible(bool(self._items))
+        self.footer_card.setVisible(bool(self._items))
+        self.search_edit.setVisible(bool(self._items))
+        self.hide_long_check.setVisible(bool(self._items))
+        self.clear_selection_btn.setVisible(bool(self._items))
+        self.summary_card.show()
         if not self._items:
-            self.summary_card.hide()
+            self.summary_title.setText("Loading your playlist…" if self._fetching else "Your next listen starts here")
+            self.summary_meta.setText("You can cancel loading at any time." if self._fetching else "Paste a YouTube link above, choose your tracks, and download them to your library.")
+            self.summary_badge.hide()
             self._update_filter_count()
             return
+        self.summary_badge.show()
         total = len(self._order)
         total_seconds = sum(
             item.duration or 0 for item in self._items.values()
@@ -3950,52 +4044,23 @@ class MainWindow(QMainWindow):
         self.summary_meta.setText(
             f"{total} tracks · {format_duration(total_seconds)} total duration"
         )
-        self.summary_badge.setText(
-            "All selected" if checked == total and total else f"{checked} selected"
-        )
+        hidden = sum(self._checked.get(key, False) for key in set(self._order) - set(self._visible_keys()))
+        self.summary_badge.setText(f"{checked} selected" + (f" · {hidden} hidden" if hidden else ""))
         self.summary_card.show()
         self._update_filter_count()
 
     def _refresh_footer(self) -> None:
-        if not self._items:
-            self.batch_label.setText("No tracks loaded")
-            self.batch_label.setToolTip("")
+        batch = self.session.batch
+        if batch is None:
+            self.batch_label.setText("Choose the tracks you want to keep")
             self.batch_bar.setValue(0)
-            self.size_label.setText("Downloaded: 0 B")
-            self._refresh_actions()
-            return
-
-        total = len(self._order)
-        complete = sum(1 for key in self._order if self._status.get(key) == "Complete")
-        running = sum(1 for key in self._order if self._status.get(key) == "Downloading")
-        queued = sum(1 for key in self._order if self._status.get(key) == "Queued")
-        failed = sum(1 for key in self._order if self._status.get(key) == "Error")
-        paused = sum(
-            1 for key in self._order
-            if self._status.get(key) in ("Paused", "Cancelled")
-        )
-        self.batch_label.setText(f"{complete} / {total} completed")
-        self.batch_label.setToolTip(
-            f"{running} downloading · {queued} queued · {failed} failed · {paused} paused"
-        )
-
-        values = []
-        for key in self._order:
-            status = self._status.get(key, "Pending")
-            if status == "Complete":
-                values.append(100.0)
-                continue
-            raw = self._progress.get(key, {}).get("percent", -1)
-            try:
-                percent = float(raw)
-            except (TypeError, ValueError):
-                percent = -1.0
-            values.append(max(0.0, min(100.0, percent)) if percent >= 0 else 0.0)
-        average = sum(values) / len(values) if values else 0.0
-        self.batch_bar.setValue(int(round(average)))
-
-        total_size = sum(self._sizes.values())
-        self.size_label.setText(f"Downloaded: {format_size(total_size)}")
+            self.size_label.setText("")
+        else:
+            total, complete, failed, stopped, percent = batch.summary()
+            self.batch_label.setText(f"{complete} of {total} downloads complete")
+            self.batch_label.setToolTip(f"{failed} failed · {stopped} stopped")
+            self.batch_bar.setValue(round(percent))
+            self.size_label.setText(f"Downloaded: {format_size(sum(j.size for j in batch.jobs.values()))}")
         self._refresh_actions()
 
     def _refresh_actions(self) -> None:
@@ -4007,7 +4072,8 @@ class MainWindow(QMainWindow):
         has_items = bool(self._items)
         active = self._download_active
 
-        self.fetch_btn.setEnabled(not active and not self._fetching)
+        self.fetch_btn.setEnabled(not active)
+        self.clear_btn.setEnabled(not active and not self._fetching and has_items)
         self.download_btn.setEnabled(
             not active and not self._fetching and bool(selected)
         )
@@ -4019,7 +4085,7 @@ class MainWindow(QMainWindow):
         self.retry_btn.setText(
             f"Retry Failed ({len(failed)})" if failed else "Retry Failed"
         )
-        self.clear_btn.setEnabled(not active and has_items)
+        self.clear_btn.setEnabled(not active and not self._fetching and has_items)
         self.quality_combo.setEnabled(not active)
         self.auto_scroll_check.setEnabled(has_items)
         self.header_check.setEnabled(has_items)
@@ -4029,101 +4095,47 @@ class MainWindow(QMainWindow):
         if not hasattr(self, "table"):
             return
         self._hide_preview()
-        visible = self._visible_keys()
-        self.table.blockSignals(True)
-        self.table.setUpdatesEnabled(False)
-        self._building_table = True
-        try:
-            self.table.clearContents()
-            self.table.setRowCount(0)
-            self._row_of.clear()
-            self._row_widgets.clear()
-            self.table.setRowCount(len(visible))
-
-            for row, key in enumerate(visible):
-                item = self._items.get(key)
-                if item is None:
-                    continue
-                self._row_of[key] = row
-                status = self._status.get(key, "Pending")
-                progress_data = self._progress.get(key, {})
-
-                check = QTableWidgetItem()
-                check.setFlags(
-                    Qt.ItemFlag.ItemIsUserCheckable
-                    | Qt.ItemFlag.ItemIsEnabled
-                    | Qt.ItemFlag.ItemIsSelectable
-                )
-                check.setCheckState(
-                    Qt.CheckState.Checked
-                    if self._checked.get(key, True)
-                    else Qt.CheckState.Unchecked
-                )
-                check.setToolTip("Include this track in the download")
-                self.table.setItem(row, 0, check)
-
-                title = QTableWidgetItem(item.title)
-                title.setData(Qt.ItemDataRole.UserRole, key)
-                title.setToolTip(self._title_tooltip(item, key))
-                title_font = QFont(self.font())
-                title_font.setBold(True)
-                title.setFont(title_font)
-                self.table.setItem(row, 1, title)
-
-                duration = QTableWidgetItem(format_duration(item.duration))
-                duration.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                duration.setForeground(QBrush(QColor(self._tokens["muted"])))
-                duration.setFont(self._mono_font)
-                self.table.setItem(row, 2, duration)
-
-                pill = StatusPill()
-                pill.set_status(status, self._tokens, self._status_tooltip(key))
-                self.table.setCellWidget(row, 3, wrap_cell(pill))
-
-                progress = ProgressCell()
-                progress.set_state(
-                    status,
-                    self._progress_percent(key),
-                    str(progress_data.get("speed", "") or ""),
-                    str(progress_data.get("eta", "") or ""),
-                    self._tokens,
-                    self._progress_detail(key),
-                )
-                progress_wrap = QWidget()
-                progress_wrap.setObjectName("cellWrap")
-                progress_wrap.setStyleSheet("background: transparent;")
-                progress_layout = QHBoxLayout(progress_wrap)
-                progress_layout.setContentsMargins(8, 0, 8, 0)
-                progress_layout.setSpacing(0)
-                progress_layout.addWidget(progress)
-                self.table.setCellWidget(row, 4, progress_wrap)
-
-                menu_btn = QToolButton()
-                menu_btn.setObjectName("rowMenu")
-                menu_btn.setText("⋯")
-                menu_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-                menu_btn.setAutoRaise(True)
-                menu_btn.setFixedSize(26, 26)
-                menu_btn.setToolTip("Track actions")
-                menu_btn.clicked.connect(
-                    lambda _checked=False, k=key, b=menu_btn:
-                    self._open_row_menu(k, b.mapToGlobal(QPoint(0, b.height())))
-                )
-                self.table.setCellWidget(row, 5, wrap_cell(menu_btn))
-
-                self._row_widgets[key] = {
-                    "pill": pill,
-                    "progress": progress,
-                    "menu": menu_btn,
-                }
-        finally:
-            self._building_table = False
-            self.table.setUpdatesEnabled(True)
-            self.table.blockSignals(False)
-
+        selected = self.table.key_at(self.table.currentRow())
+        self.table.records.reader = self._download_cell
+        self.table.records.writer = self._write_download_cell
+        self.table.records.replace(self._order)
+        self.table.proxy.show_keys(self._visible_keys())
+        self._row_of = {key: row for row, key in enumerate(self.table.visible_keys())}
+        if selected in self._row_of:
+            self.table.selectRow(self._row_of[selected])
         self._sync_header_check()
-        self._position_header_check()
         self._update_filter_count()
+        self._refresh_summary()
+
+    def _write_download_cell(self, key, column, value, role):
+        if column == 0 and role == Qt.ItemDataRole.CheckStateRole:
+            self._checked[key] = value in (Qt.CheckState.Checked, Qt.CheckState.Checked.value)
+            return True
+        return False
+
+    def _download_cell(self, key, column, role):
+        item = self._items.get(key)
+        if item is None:
+            return None
+        job = self.session.jobs[key]
+        if role == Qt.ItemDataRole.UserRole:
+            return key
+        if role == Qt.ItemDataRole.CheckStateRole and column == 0:
+            return Qt.CheckState.Checked if job.checked else Qt.CheckState.Unchecked
+        if role == Qt.ItemDataRole.ToolTipRole:
+            return self._title_tooltip(item, key)
+        if role == Qt.ItemDataRole.DisplayRole:
+            progress = job.progress
+            detail = self._progress_detail(key)
+            if job.status == "Downloading":
+                percent = max(0, float(progress.get("percent", 0)))
+                detail = f"{percent:.0f}% · {progress.get('speed', '')} · {progress.get('eta', '')}"
+            return ("", item.title, format_duration(item.duration), status_label(job.status), detail, "⋯")[column]
+        if role == Qt.ItemDataRole.FontRole and column == 1:
+            return self._title_font
+        if role == Qt.ItemDataRole.TextAlignmentRole and column in (2, 5):
+            return Qt.AlignmentFlag.AlignCenter
+        return None
 
     def _title_tooltip(self, item: VideoItem, key: str) -> str:
         lines = [item.url]
@@ -4171,32 +4183,10 @@ class MainWindow(QMainWindow):
             return -1.0
 
     def _update_progress_widget(self, key: str) -> None:
-        row = self._row_of.get(key)
-        if row is None:
-            return
-        widgets = self._row_widgets.get(key)
-        if not widgets:
-            return
-        data = self._progress.get(key, {})
-        widgets["progress"].set_state(
-            self._status.get(key, "Pending"),
-            self._progress_percent(key),
-            str(data.get("speed", "") or ""),
-            str(data.get("eta", "") or ""),
-            self._tokens,
-            self._progress_detail(key),
-        )
+        self.table.records.refresh_key(key)
 
     def _update_row_widgets(self, key: str) -> None:
-        row = self._row_of.get(key)
-        if row is None:
-            return
-        widgets = self._row_widgets.get(key)
-        if not widgets:
-            return
-        status = self._status.get(key, "Pending")
-        widgets["pill"].set_status(status, self._tokens, self._status_tooltip(key))
-        self._update_progress_widget(key)
+        self.table.records.refresh_key(key)
 
     # -- header selection ---------------------------------------------------
     def _sync_header_check(self) -> None:
@@ -4242,6 +4232,13 @@ class MainWindow(QMainWindow):
         self.header_check.move(max(0, x), y)
         self.header_check.show()
         self.header_check.raise_()
+
+    def _clear_selection(self):
+        for key in self._order:
+            self._checked[key] = False
+        self._rebuild_table()
+        self._refresh_summary()
+        self._refresh_actions()
 
     def _on_header_check_clicked(self, _checked: bool = False) -> None:
         visible = self._visible_keys()
@@ -4382,6 +4379,7 @@ class MainWindow(QMainWindow):
             if choice != QMessageBox.StandardButton.Yes:
                 return False
 
+        self.session.begin(keys)
         engine_name = {
             "video-get": "Mister Download Manager (video-get)",
             "direct": "Mister Download Manager (direct URL)",
@@ -4495,28 +4493,16 @@ class MainWindow(QMainWindow):
             self.music.schedule_refresh(1200)
         if not self._items:
             return
-        total = len(self._order)
-        complete = sum(1 for key in self._order if self._status.get(key) == "Complete")
-        errors = sum(1 for key in self._order if self._status.get(key) == "Error")
-        paused = sum(
-            1 for key in self._order
-            if self._status.get(key) in ("Paused", "Cancelled")
-        )
-        self.statusBar().showMessage("All downloads finished")
+        batch = self.session.batch
+        if batch is None:
+            return
+        total, complete, errors, stopped, _ = batch.summary()
+        message = f"{complete} of {total} downloads complete"
+        if errors or stopped:
+            message += f" · {errors} failed · {stopped} stopped"
+        self.statusBar().showMessage(message)
         self._refresh_summary()
-        if complete == total:
-            self._toast.show_message(
-                f"All {complete} tracks completed", "success"
-            )
-        elif errors or paused:
-            self._toast.show_message(
-                f"Finished · {complete} completed · {errors} failed · {paused} paused",
-                "warning",
-            )
-        else:
-            self._toast.show_message(
-                f"{complete} of {total} tracks completed", "info"
-            )
+        self._toast.show_message(message, "success" if complete == total else "warning")
 
     def _stop_all(self) -> None:
         if not self._download_active:
@@ -4578,6 +4564,7 @@ class MainWindow(QMainWindow):
         retry.triggered.connect(lambda _=False, k=key: self._retry_key(k))
 
         remove = menu.addAction("Remove from Queue")
+        remove.setEnabled(not self._download_active)
         remove.triggered.connect(lambda _=False, k=key: self._remove_key(k))
 
         if path:
@@ -4640,6 +4627,8 @@ class MainWindow(QMainWindow):
         self._start_downloads([key])
 
     def _remove_key(self, key: str) -> None:
+        if self._download_active:
+            return
         if key not in self._items:
             return
         if self._download_active and self._status.get(key) in ("Queued", "Downloading"):
@@ -4870,6 +4859,7 @@ class MainWindow(QMainWindow):
         self._toast.show_message("List cleared", "info")
 
     def _reset_results(self) -> None:
+        self.session.batch = None
         self._footer_timer.stop()
         self._hide_preview()
         self.table.blockSignals(True)

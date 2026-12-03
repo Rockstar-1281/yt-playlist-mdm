@@ -697,3 +697,59 @@ def test_new_browser_defaults_are_clamped(tmp_path, monkeypatch):
     cfg = app.ConfigManager()
     assert cfg.get("browser_ask_before_download") is True
     assert cfg.get("close_to_tray") is False
+
+
+# --------------------------------------------------------------------------- #
+# Theme contrast / table styling
+# --------------------------------------------------------------------------- #
+def _relative_luminance(color: str) -> float:
+    raw = color.lstrip("#")
+    channels = [int(raw[index:index + 2], 16) / 255 for index in (0, 2, 4)]
+    linear = [
+        channel / 12.92
+        if channel <= 0.03928
+        else ((channel + 0.055) / 1.055) ** 2.4
+        for channel in channels
+    ]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def _contrast(foreground: str, background: str) -> float:
+    lighter, darker = sorted(
+        (_relative_luminance(foreground), _relative_luminance(background)),
+        reverse=True,
+    )
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+@pytest.mark.parametrize("theme_name", ["dark", "light"])
+@pytest.mark.parametrize("foreground, background", [
+    ("on_blue", "blue"),
+    ("on_blue", "blue_hover"),
+    ("on_emerald", "emerald"),
+    ("on_emerald", "emerald_hover"),
+    ("success_text", "emerald_soft"),
+    ("success_text", "surface"),
+    ("info_text", "blue_soft"),
+    ("info_text", "surface"),
+    ("danger_text", "red_soft"),
+    ("warning_text", "amber_soft"),
+    ("text", "selection"),
+])
+def test_theme_text_contrast(theme_name, foreground, background):
+    tokens = app.theme_tokens(theme_name)
+    assert _contrast(tokens[foreground], tokens[background]) >= 4.5
+
+
+@pytest.mark.parametrize("theme_name", ["dark", "light"])
+def test_theme_focus_contrast(theme_name):
+    tokens = app.theme_tokens(theme_name)
+    assert _contrast(tokens["focus"], tokens["surface"]) >= 3.0
+
+
+@pytest.mark.parametrize("theme_name", ["dark", "light"])
+def test_stylesheet_targets_table_view(theme_name):
+    css = app.build_stylesheet(app.theme_tokens(theme_name))
+    assert "QTableView {" in css
+    assert "QTableView:focus" in css
+    assert "QTableWidget {" not in css

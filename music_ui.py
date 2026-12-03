@@ -56,6 +56,7 @@ from PyQt6.QtWidgets import (
 from audio_engine import AudioEngine, EQ_FREQS, MAX_CROSSFADE, default_ffmpeg_path
 from music_library import MusicLibrary, Track, is_media, norm_path, parse_track_name
 from music_queue import PlaybackQueue
+from ui_icons import set_button_icon
 
 NAV_ROLE = int(Qt.ItemDataRole.UserRole)
 NAV_VALUE_ROLE = NAV_ROLE + 1
@@ -690,17 +691,22 @@ QPushButton#playerButton {{
     border-radius: 7px; padding: 2px; font-size: 15px;
 }}
 QPushButton#playerButton:hover {{ background-color: {tokens['hover']}; color: {tokens['text']}; }}
-QPushButton#playerButton[active="true"] {{ color: {tokens['emerald']}; }}
+QPushButton#playerButton:focus {{ border: 1px solid {tokens['focus']}; }}
+QPushButton#playerButton[active="true"] {{ color: {tokens['success_text']}; }}
 QPushButton#playerPlay {{
     background-color: {tokens['emerald']}; color: {tokens['on_emerald']};
     border: none; border-radius: 19px; font-size: 15px; font-weight: 700;
 }}
 QPushButton#playerPlay:hover {{ background-color: {tokens['emerald_hover']}; }}
+QPushButton#playerPlay:focus {{ border: 2px solid {tokens['focus']}; }}
 QSlider#playerSlider::groove:horizontal, QSlider#volumeSlider::groove:horizontal {{
     background: {tokens['border_strong']}; height: 4px; border-radius: 2px;
 }}
+QSlider#playerSlider:focus, QSlider#volumeSlider:focus {{
+    border: 1px solid {tokens['focus']}; border-radius: 6px;
+}}
 QSlider#playerSlider::sub-page:horizontal, QSlider#volumeSlider::sub-page:horizontal {{
-    background: {tokens['emerald']}; border-radius: 2px;
+    background: {tokens['success_text']}; border-radius: 2px;
 }}
 QSlider#playerSlider::handle:horizontal, QSlider#volumeSlider::handle:horizontal {{
     background: {tokens['text']}; width: 10px; height: 10px;
@@ -719,10 +725,12 @@ class _ClickSlider(QSlider):
             and self.maximum() > self.minimum()
         ):
             ratio = event.position().x() / max(1, self.width())
+            self.blockSignals(True)
             self.setValue(
                 self.minimum()
                 + int(ratio * (self.maximum() - self.minimum()))
             )
+            self.blockSignals(False)
         super().mousePressEvent(event)
 
 
@@ -745,6 +753,8 @@ class PlayerBar(QFrame):
         self._tokens = dict(tokens)
         self._duration = 0.0
         self._seeking = False
+        self._state = "stopped"
+        self._sleep_label = ""
         self._shuffle = False
         self._repeat = "off"
         self._speed = 1.0
@@ -787,16 +797,17 @@ class PlayerBar(QFrame):
         controls = QHBoxLayout()
         controls.setSpacing(4)
         controls.addStretch(1)
-        self.shuffle_btn = self._button("🔀", "Shuffle", 30)
+        self.shuffle_btn = self._icon_button("shuffle", "Shuffle", 30)
         self.shuffle_btn.clicked.connect(
             lambda: self.shuffle_toggled.emit(not self._shuffle))
-        self.prev_btn = self._button("⏮", "Previous", 32)
+        self.prev_btn = self._icon_button("previous", "Previous", 32)
         self.prev_btn.clicked.connect(self.previous_requested)
-        self.play_btn = self._button("▶", "Play", 38, "playerPlay")
+        self.play_btn = self._icon_button(
+            "play", "Play", 38, "playerPlay", self._tokens["on_emerald"], 22)
         self.play_btn.clicked.connect(self.play_pause)
-        self.next_btn = self._button("⏭", "Next", 32)
+        self.next_btn = self._icon_button("next", "Next", 32)
         self.next_btn.clicked.connect(self.next_requested)
-        self.repeat_btn = self._button("🔁", "Repeat: off", 30)
+        self.repeat_btn = self._icon_button("repeat", "Repeat: off", 30)
         self.repeat_btn.clicked.connect(self.repeat_requested)
         for button in (
             self.shuffle_btn, self.prev_btn, self.play_btn,
@@ -814,6 +825,7 @@ class PlayerBar(QFrame):
         self.elapsed_label.setAlignment(Qt.AlignmentFlag.AlignRight)
         self.seek = _ClickSlider(Qt.Orientation.Horizontal)
         self.seek.setObjectName("playerSlider")
+        self.seek.setAccessibleName("Playback position")
         self.seek.setRange(0, 0)
         self.seek.sliderPressed.connect(self._seek_pressed)
         self.seek.sliderReleased.connect(self._seek_released)
@@ -831,18 +843,19 @@ class PlayerBar(QFrame):
         right.setSpacing(3)
         self.speed_btn = self._button("1×", "Playback speed", 46)
         self.speed_btn.clicked.connect(self._show_speed_menu)
-        self.sleep_btn = self._button("☾", "Sleep timer", 34)
+        self.sleep_btn = self._icon_button("moon", "Sleep timer", 34)
         self.sleep_btn.clicked.connect(self._show_sleep_menu)
-        self.eq_btn = self._button("EQ", "Equalizer", 34)
+        self.eq_btn = self._icon_button("equalizer", "Equalizer", 34)
         self.eq_btn.clicked.connect(self.equalizer_requested)
-        self.queue_btn = self._button("☰", "Play queue", 32)
+        self.queue_btn = self._icon_button("queue", "Play queue", 32)
         self.queue_btn.clicked.connect(self.queue_requested)
-        self.mini_btn = self._button("⤢", "Mini player", 32)
+        self.mini_btn = self._icon_button("mini", "Mini player", 32)
         self.mini_btn.clicked.connect(self.mini_requested)
         self.volume_label = QLabel("Vol")
         self.volume_label.setObjectName("playerTime")
         self.volume = QSlider(Qt.Orientation.Horizontal)
         self.volume.setObjectName("volumeSlider")
+        self.volume.setAccessibleName("Volume")
         self.volume.setRange(0, 100)
         self.volume.setValue(100)
         self.volume.setFixedWidth(84)
@@ -859,8 +872,28 @@ class PlayerBar(QFrame):
         button = QPushButton(text)
         button.setObjectName(name)
         button.setToolTip(tip)
+        button.setAccessibleName(tip)
         button.setFixedSize(size, size)
         button.setCursor(Qt.CursorShape.PointingHandCursor)
+        return button
+
+    def _icon_button(
+        self,
+        name: str,
+        label: str,
+        size: int,
+        object_name: str = "playerButton",
+        color: Optional[str] = None,
+        icon_size: Optional[int] = None,
+    ) -> QPushButton:
+        button = self._button("", label, size, object_name)
+        set_button_icon(
+            button,
+            name,
+            label,
+            color or self._tokens["muted"],
+            icon_size or max(12, int(size * 0.55)),
+        )
         return button
 
     def _seek_pressed(self) -> None:
@@ -871,8 +904,9 @@ class PlayerBar(QFrame):
         self.seek_requested.emit(self.seek.value() / 1000.0)
 
     def _seek_value(self, value: int) -> None:
-        if self._seeking:
-            self.elapsed_label.setText(format_time(value / 1000.0))
+        self.elapsed_label.setText(format_time(value / 1000.0))
+        if not self._seeking:
+            self.seek_requested.emit(value / 1000.0)
 
     def _show_speed_menu(self) -> None:
         menu = QMenu(self)
@@ -938,9 +972,8 @@ class PlayerBar(QFrame):
         self.set_state("stopped")
 
     def set_state(self, state: str) -> None:
-        playing = state == "playing"
-        self.play_btn.setText("⏸" if playing else "▶")
-        self.play_btn.setToolTip("Pause" if playing else "Play")
+        self._state = state
+        self._apply_icons()
 
     def set_position(self, position: float, duration: float) -> None:
         duration = max(0.0, float(duration or 0.0))
@@ -962,32 +995,56 @@ class PlayerBar(QFrame):
 
     def set_shuffle(self, enabled: bool) -> None:
         self._shuffle = bool(enabled)
-        self._set_active(self.shuffle_btn, self._shuffle)
+        self._apply_icons()
 
     def set_repeat(self, mode: str) -> None:
         self._repeat = mode
-        self.repeat_btn.setText("🔂" if mode == "one" else "🔁")
-        self.repeat_btn.setToolTip(
-            "Repeat: one" if mode == "one"
-            else "Repeat: all" if mode == "all"
-            else "Repeat: off"
-        )
-        self._set_active(self.repeat_btn, mode != "off")
+        self._apply_icons()
 
     def set_speed(self, speed: float) -> None:
         self._speed = float(speed)
         self.speed_btn.setText(f"{self._speed:g}×")
+        self.speed_btn.setToolTip(f"Playback speed: {self._speed:g}×")
+        self.speed_btn.setAccessibleName(f"Playback speed: {self._speed:g}×")
 
     def set_sleep(self, text: str) -> None:
-        label = str(text or "")
-        self.sleep_btn.setText(f"☾ {label}" if label else "☾")
-        self.sleep_btn.setToolTip(
-            f"Sleep timer: {label}" if label else "Sleep timer")
-        self._set_active(self.sleep_btn, bool(label))
-        if label:
-            self.sleep_btn.setFixedWidth(max(34, len(label) * 7 + 26))
+        self._sleep_label = str(text or "")
+        self._apply_icons()
+        if self._sleep_label:
+            self.sleep_btn.setText(self._sleep_label)
+            self.sleep_btn.setFixedWidth(max(34, len(self._sleep_label) * 7 + 26))
         else:
             self.sleep_btn.setFixedWidth(34)
+
+    def _apply_icons(self) -> None:
+        t = self._tokens
+        playing = self._state == "playing"
+        repeat_label = (
+            "Repeat: one" if self._repeat == "one"
+            else "Repeat: all" if self._repeat == "all"
+            else "Repeat: off"
+        )
+        set_button_icon(self.shuffle_btn, "shuffle", "Shuffle",
+                        t["success_text"] if self._shuffle else t["muted"], 18)
+        set_button_icon(self.prev_btn, "previous", "Previous", t["muted"], 18)
+        set_button_icon(self.play_btn, "pause" if playing else "play",
+                        "Pause" if playing else "Play", t["on_emerald"], 22)
+        set_button_icon(self.next_btn, "next", "Next", t["muted"], 18)
+        set_button_icon(self.repeat_btn, "repeat-one" if self._repeat == "one" else "repeat",
+                        repeat_label, t["success_text"] if self._repeat != "off" else t["muted"], 18)
+        sleep_label = f"Sleep timer: {self._sleep_label}" if self._sleep_label else "Sleep timer"
+        set_button_icon(self.sleep_btn, "moon", sleep_label,
+                        t["success_text"] if self._sleep_label else t["muted"], 18)
+        set_button_icon(self.eq_btn, "equalizer", "Equalizer", t["muted"], 18)
+        set_button_icon(self.queue_btn, "queue", "Play queue", t["muted"], 18)
+        set_button_icon(self.mini_btn, "mini", "Mini player", t["muted"], 18)
+        if self._sleep_label:
+            self.sleep_btn.setText(self._sleep_label)
+        self.shuffle_btn.setAccessibleDescription("On" if self._shuffle else "Off")
+        self.repeat_btn.setAccessibleDescription(self._repeat)
+        self._set_active(self.shuffle_btn, self._shuffle)
+        self._set_active(self.repeat_btn, self._repeat != "off")
+        self._set_active(self.sleep_btn, bool(self._sleep_label))
 
     @property
     def shuffle(self) -> bool:
@@ -1012,6 +1069,7 @@ class PlayerBar(QFrame):
         self.setStyleSheet(player_stylesheet(tokens))
         if self._cover_pixmap is None:
             self.cover.setPixmap(placeholder_cover(52, tokens))
+        self._apply_icons()
 
 
 class MiniPlayer(QFrame):
@@ -1031,6 +1089,7 @@ class MiniPlayer(QFrame):
         self._tokens = dict(tokens)
         self._cover_pixmap: Optional[QPixmap] = None
         self._drag_offset: Optional[QPoint] = None
+        self._state = "stopped"
         self.setObjectName("miniPlayer")
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
         self.setFixedSize(376, 76)
@@ -1055,15 +1114,15 @@ class MiniPlayer(QFrame):
         text.addWidget(self.artist_label)
         layout.addWidget(self.cover)
         layout.addLayout(text, 1)
-        self.prev_btn = PlayerBar._button("⏮", "Previous", 26)
+        self.prev_btn = PlayerBar._button("", "Previous", 26)
         self.prev_btn.clicked.connect(self.previous_requested)
-        self.play_btn = PlayerBar._button("▶", "Play", 32, "playerPlay")
+        self.play_btn = PlayerBar._button("", "Play", 32, "playerPlay")
         self.play_btn.clicked.connect(self.play_pause)
-        self.next_btn = PlayerBar._button("⏭", "Next", 26)
+        self.next_btn = PlayerBar._button("", "Next", 26)
         self.next_btn.clicked.connect(self.next_requested)
-        self.restore_btn = PlayerBar._button("▣", "Back to the player", 26)
+        self.restore_btn = PlayerBar._button("", "Back to the player", 26)
         self.restore_btn.clicked.connect(self.restore_requested)
-        self.close_btn = PlayerBar._button("✕", "Close mini player", 24)
+        self.close_btn = PlayerBar._button("", "Close mini player", 24)
         self.close_btn.clicked.connect(self.close_requested)
         for button in (
             self.prev_btn, self.play_btn, self.next_btn,
@@ -1082,14 +1141,25 @@ class MiniPlayer(QFrame):
         )
 
     def set_state(self, state: str) -> None:
-        self.play_btn.setText("⏸" if state == "playing" else "▶")
-        self.play_btn.setToolTip("Pause" if state == "playing" else "Play")
+        self._state = state
+        self._apply_icons()
+
+    def _apply_icons(self) -> None:
+        t = self._tokens
+        playing = self._state == "playing"
+        set_button_icon(self.prev_btn, "previous", "Previous", t["muted"], 14)
+        set_button_icon(self.play_btn, "pause" if playing else "play",
+                        "Pause" if playing else "Play", t["on_emerald"], 18)
+        set_button_icon(self.next_btn, "next", "Next", t["muted"], 14)
+        set_button_icon(self.restore_btn, "restore", "Back to the player", t["muted"], 14)
+        set_button_icon(self.close_btn, "close", "Close mini player", t["muted"], 13)
 
     def apply_theme(self, tokens: dict) -> None:
         self._tokens = dict(tokens)
         self.setStyleSheet(player_stylesheet(tokens))
         if self._cover_pixmap is None:
             self.cover.setPixmap(placeholder_cover(52, tokens))
+        self._apply_icons()
 
     def mousePressEvent(self, event) -> None:  # noqa: N802 - Qt naming
         if event.button() == Qt.MouseButton.LeftButton:
@@ -1115,8 +1185,9 @@ QSlider::groove:horizontal {{
     background: {tokens['border_strong']}; height: 4px; border-radius: 2px;
 }}
 QSlider::sub-page:horizontal {{
-    background: {tokens['emerald']}; border-radius: 2px;
+    background: {tokens['success_text']}; border-radius: 2px;
 }}
+QSlider:focus {{ border: 1px solid {tokens['focus']}; border-radius: 4px; }}
 QSlider::handle:horizontal {{
     background: {tokens['text']}; width: 10px; height: 10px;
     margin: -4px 0; border-radius: 5px;
@@ -1126,8 +1197,9 @@ QSlider::groove:vertical {{
     background: {tokens['border_strong']}; width: 4px; border-radius: 2px;
 }}
 QSlider::sub-page:vertical {{
-    background: {tokens['emerald']}; border-radius: 2px;
+    background: {tokens['success_text']}; border-radius: 2px;
 }}
+
 QSlider::handle:vertical {{
     background: {tokens['text']}; width: 10px; height: 10px;
     margin: 0 -4px; border-radius: 5px;
@@ -1159,12 +1231,14 @@ class EqualizerDialog(QDialog):
         preset_label = QLabel("Preset")
         preset_label.setObjectName("eqHeading")
         self.preset_combo = QComboBox()
+        self.preset_combo.setAccessibleName("Equalizer preset")
         for name in EQ_PRESETS:
             self.preset_combo.addItem(name, name)
         self.preset_combo.addItem("Custom", "Custom")
         self.preset_combo.currentIndexChanged.connect(self._on_preset_changed)
         reset = QPushButton("Reset")
         reset.setObjectName("ghost")
+        reset.setAccessibleName("Reset equalizer")
         reset.clicked.connect(self._reset)
         preset_row.addWidget(preset_label)
         preset_row.addWidget(self.preset_combo)
@@ -1181,6 +1255,7 @@ class EqualizerDialog(QDialog):
             value.setAlignment(Qt.AlignmentFlag.AlignCenter)
             value.setObjectName("eqValue")
             slider = QSlider(Qt.Orientation.Vertical)
+            slider.setAccessibleName(f"Equalizer band {frequency} Hz")
             slider.setRange(-12, 12)
             slider.setValue(0)
             slider.setTickPosition(QSlider.TickPosition.TicksBothSides)
@@ -1204,6 +1279,7 @@ class EqualizerDialog(QDialog):
         preamp_label = QLabel("Preamp")
         preamp_label.setObjectName("eqHeading")
         self.preamp = QSlider(Qt.Orientation.Horizontal)
+        self.preamp.setAccessibleName("Preamp gain")
         self.preamp.setRange(-12, 12)
         self.preamp.setValue(0)
         self.preamp.valueChanged.connect(self._on_preamp_changed)
@@ -1221,6 +1297,7 @@ class EqualizerDialog(QDialog):
         crossfade_label = QLabel("Crossfade")
         crossfade_label.setObjectName("eqHeading")
         self.crossfade_spin = QDoubleSpinBox()
+        self.crossfade_spin.setAccessibleName("Crossfade duration")
         self.crossfade_spin.setRange(0.0, MAX_CROSSFADE)
         self.crossfade_spin.setDecimals(1)
         self.crossfade_spin.setSingleStep(0.5)
@@ -1248,6 +1325,7 @@ class EqualizerDialog(QDialog):
         output_label = QLabel("Output device")
         output_label.setObjectName("eqHeading")
         self.output_combo = QComboBox()
+        self.output_combo.setAccessibleName("Output device")
         self.output_combo.addItem("System default", "")
         self.output_combo.currentIndexChanged.connect(self._emit_changed)
         options.addWidget(output_label, 3, 0)
@@ -1391,7 +1469,7 @@ class EqualizerDialog(QDialog):
         self._tokens = dict(tokens)
         self.setStyleSheet(slider_stylesheet(tokens) + f"""
 QLabel#eqHeading {{ color: {tokens['text']}; font-weight: 600; }}
-QLabel#eqValue {{ color: {tokens['emerald']}; font-weight: 700; min-width: 28px; }}
+QLabel#eqValue {{ color: {tokens['success_text']}; font-weight: 700; min-width: 28px; }}
 QLabel#eqFrequency {{ color: {tokens['muted']}; font-size: 10px; }}
 QLabel#eqHint {{ color: {tokens['muted']}; font-size: 11px; }}
 """)
