@@ -106,6 +106,25 @@ def test_config_roundtrip(tmp_path, monkeypatch):
     assert app.ConfigManager().get("connections") == 16
 
 
+def test_config_clamps_music_values(tmp_path, monkeypatch):
+    monkeypatch.setattr(app, "config_dir", lambda: tmp_path)
+    (tmp_path / "config.json").write_text(json.dumps({
+        "music_crossfade": 99,
+        "music_gapless": 0,
+        "music_replaygain": 0,
+        "music_include_videos": 1,
+        "music_fetch_artwork": 0,
+        "music_extra_folders": "not a list",
+    }), encoding="utf-8")
+    cfg = app.ConfigManager()
+    assert cfg.get("music_crossfade") == app.MAX_CROSSFADE
+    assert cfg.get("music_gapless") is False
+    assert cfg.get("music_replaygain") is False
+    assert cfg.get("music_include_videos") is True
+    assert cfg.get("music_fetch_artwork") is False
+    assert cfg.get("music_extra_folders") == []
+
+
 # --------------------------------------------------------------------------- #
 # Cookie spec parsing
 # --------------------------------------------------------------------------- #

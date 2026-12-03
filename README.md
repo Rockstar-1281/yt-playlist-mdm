@@ -33,6 +33,8 @@ multi-connection transfers.
   `Scripts` folder and its detected ffmpeg folder to the child process PATH.
   The Windows installer bundles both; source runs need them on PATH or in
   `bin/`.
+- The music player uses `numpy` and `tinytag` (installed by the requirements
+  file), QtMultimedia from PyQt6, and ffmpeg for decoding.
 
 ## Run
 
@@ -72,6 +74,31 @@ eligible again.
 Video presets cap the height at 1080p, 720p, 360p, 240p or 144p. A request for
 280p is treated as 240p, since YouTube's practical ladder does not offer 280p.
 Audio presets are Original, MP3 320, Opus and FLAC.
+
+## Music player
+
+The **Music** tab is a complete player for the files you download and for your
+own music folders. It scans the download folder automatically and can add any
+number of extra folders with **+ Folder**. The optional **Include videos**
+setting adds downloaded video files to the library too.
+
+- Search, sort and play tracks; double-click a row to play it.
+- Create playlists, mark favorites, and import or export M3U files.
+- The player bar has previous/play/next, seek, volume, playback speed,
+  shuffle, repeat, a sleep timer, the play queue, an equalizer and a mini
+  player.
+- Media keys and the notification-area menu control playback while the window
+  is hidden.
+- Crossfade, gapless playback, ReplayGain and online artwork lookup are in
+  **Settings → Music player**.
+- Playback state, queue, volume, speed, EQ and the last position are restored
+  on the next start.
+- Music files are decoded through the bundled ffmpeg, so MP3, M4A/AAC, FLAC,
+  Opus, Ogg, WAV and the other common formats work without extra codecs.
+
+Music library data is stored under the app config folder as
+`music_library.json`, `music_player.json` and `music_covers/`. New downloads
+appear after the automatic rescan, or immediately with **Scan**.
 
 ## Browser extension
 
@@ -190,6 +217,11 @@ git.
 - Native mode without ffmpeg cannot merge separate streams, so most YouTube
   videos fail; the app warns before starting. Install ffmpeg
   (`winget install Gyan.FFmpeg`) or use the video-get engine.
+- The music player decodes audio with ffmpeg and applies EQ, ReplayGain,
+  crossfade and gapless playback in-process. Crossfade is off by default;
+  gapless playback is on.
+- Music scans run in the background, so a large folder does not freeze the
+  window. Cancel a scan from the Music tab at any time.
 
 ## License
 
@@ -201,6 +233,6 @@ built from Mister Download Manager and is also GPL-3.0-or-later. See
 `engine/LICENSE` and `engine/BUILD.txt`.
 
 The Windows build also bundles yt-dlp (Unlicense), FFmpeg (GPL-3.0-or-later),
-Deno (MIT), certifi (MPL-2.0), Python (PSF-2.0), PyQt6/Qt (GPL-3.0/LGPL-3.0),
-and PyInstaller bootloader code. See `THIRD-PARTY-NOTICES.txt` for details and
-source links.
+Deno (MIT), certifi (MPL-2.0), numpy (BSD-3-Clause), tinytag (MIT),
+Python (PSF-2.0), PyQt6/Qt (GPL-3.0/LGPL-3.0), and PyInstaller bootloader
+code. See `THIRD-PARTY-NOTICES.txt` for details and source links.

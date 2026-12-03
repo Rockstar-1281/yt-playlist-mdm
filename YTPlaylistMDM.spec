@@ -18,7 +18,11 @@ for folder in ("engine", "bin", "extension", "assets"):
     if path.exists():
         datas.append((str(path), folder))
 
-hiddenimports = collect_submodules("yt_dlp")
+hiddenimports = (
+    collect_submodules("yt_dlp")
+    + collect_submodules("tinytag")
+    + ["PyQt6.QtMultimedia"]
+)
 
 a = Analysis(
     [str(ROOT / "main.py")],
@@ -32,7 +36,6 @@ a = Analysis(
     excludes=[
         "tkinter",
         "matplotlib",
-        "numpy",
         "pandas",
         "pytest",
         "PyQt6.QtWebEngineCore",

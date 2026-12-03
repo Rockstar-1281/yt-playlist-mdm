@@ -1,3 +1,5 @@
 PyQt6>=6.6
 yt-dlp>=2025.1.15
 certifi>=2024.2.2
+numpy>=2.1
+tinytag>=2.1

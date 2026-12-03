@@ -116,6 +116,7 @@ from PyQt6.QtWidgets import (
     QComboBox,
     QDialog,
     QDialogButtonBox,
+    QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
     QFrame,
@@ -137,12 +138,15 @@ from PyQt6.QtWidgets import (
     QSystemTrayIcon,
     QTableWidget,
     QTableWidgetItem,
+    QTabWidget,
     QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
+from audio_engine import MAX_CROSSFADE
 from browser_bridge import EXTENSION_ID, BridgeServer, is_youtube_url, parse_protocol_url
+from music_ui import MusicController
 from version import APP_VERSION
 
 try:
@@ -176,6 +180,12 @@ DEFAULT_CONFIG = {
     "skip_downloaded": True,
     "browser_ask_before_download": False,
     "close_to_tray": True,
+    "music_crossfade": 0.0,
+    "music_gapless": True,
+    "music_replaygain": True,
+    "music_include_videos": False,
+    "music_fetch_artwork": True,
+    "music_extra_folders": [],
 }
 
 # Quality presets per engine.
@@ -357,32 +367,36 @@ QLabel#banner {{
     border: 1px solid {t['amber']}; border-radius: 8px; padding: 8px 12px;
 }}
 QLabel#status {{ color: {t['muted']}; }}
-QLineEdit, QComboBox, QSpinBox {{
+QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{
     background-color: {t['input']}; border: 1px solid {t['border_strong']};
     border-radius: 7px; padding: 6px 9px;
     selection-background-color: {t['blue']}; selection-color: #FFFFFF;
 }}
-QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{ border-color: {t['blue']}; }}
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{
+    border-color: {t['blue']};
+}}
 QLineEdit#search {{ font-size: 12px; }}
-QSpinBox {{ padding-right: 26px; }}
-QSpinBox::up-button, QSpinBox::down-button {{
+QSpinBox, QDoubleSpinBox {{ padding-right: 26px; }}
+QSpinBox::up-button, QSpinBox::down-button,
+QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {{
     subcontrol-origin: border; width: 20px;
     background-color: {t['surface_raised']};
 }}
-QSpinBox::up-button {{
+QSpinBox::up-button, QDoubleSpinBox::up-button {{
     subcontrol-position: top right;
     border-left: 1px solid {t['border_strong']};
     border-top-right-radius: 6px;
     margin: 1px 1px 0 0;
 }}
-QSpinBox::down-button {{
+QSpinBox::down-button, QDoubleSpinBox::down-button {{
     subcontrol-position: bottom right;
     border-left: 1px solid {t['border_strong']};
     border-top: 1px solid {t['border']};
     border-bottom-right-radius: 6px;
     margin: 0 1px 1px 0;
 }}
-QSpinBox::up-button:hover, QSpinBox::down-button:hover {{
+QSpinBox::up-button:hover, QSpinBox::down-button:hover,
+QDoubleSpinBox::up-button:hover, QDoubleSpinBox::down-button:hover {{
     background-color: {t['hover']};
 }}
 QComboBox QAbstractItemView {{
@@ -458,6 +472,20 @@ QProgressBar {{
 }}
 QProgressBar::chunk {{ background-color: {t['blue']}; border-radius: 3px; }}
 QCheckBox {{ spacing: 7px; }}
+QTabWidget::pane {{
+    border: none; background: transparent; top: -1px;
+}}
+QTabBar {{ background: transparent; }}
+QTabBar::tab {{
+    background: transparent; color: {t['muted']};
+    border: 1px solid transparent; border-radius: 7px;
+    padding: 7px 18px; margin-right: 4px; font-weight: 600;
+}}
+QTabBar::tab:hover {{ background-color: {t['hover']}; color: {t['text']}; }}
+QTabBar::tab:selected {{
+    background-color: {t['surface']}; color: {t['text']};
+    border-color: {t['border']};
+}}
 QToolButton#rowMenu {{
     background: transparent; border: none; border-radius: 5px;
     color: {t['muted']}; font-size: 16px; padding: 1px 5px;
@@ -830,6 +858,15 @@ def safe_int(value, default: int, lo: int, hi: int) -> int:
     """int() that never raises: junk falls back to `default`, then clamps."""
     try:
         number = int(float(value))
+    except (TypeError, ValueError, OverflowError):
+        number = default
+    return max(lo, min(hi, number))
+
+
+def safe_float(value, default: float, lo: float, hi: float) -> float:
+    """float() that never raises: junk falls back to `default`, then clamps."""
+    try:
+        number = float(value)
     except (TypeError, ValueError, OverflowError):
         number = default
     return max(lo, min(hi, number))
@@ -1265,6 +1302,21 @@ class ConfigManager:
             self.data.get("browser_ask_before_download", False)
         )
         self.data["close_to_tray"] = bool(self.data.get("close_to_tray", True))
+        self.data["music_crossfade"] = safe_float(
+            self.data.get("music_crossfade"), 0.0, 0.0, MAX_CROSSFADE
+        )
+        self.data["music_gapless"] = bool(self.data.get("music_gapless", True))
+        self.data["music_replaygain"] = bool(
+            self.data.get("music_replaygain", True)
+        )
+        self.data["music_include_videos"] = bool(
+            self.data.get("music_include_videos", False)
+        )
+        self.data["music_fetch_artwork"] = bool(
+            self.data.get("music_fetch_artwork", True)
+        )
+        if not isinstance(self.data.get("music_extra_folders"), list):
+            self.data["music_extra_folders"] = []
         if self.data.get("theme") not in ("dark", "light"):
             self.data["theme"] = "dark"
         if self.data.get("engine") not in ("video-get", "direct", "native"):
@@ -2661,6 +2713,65 @@ class SettingsDialog(QDialog):
         )
         form.addRow("", self.skip_check)
 
+        # --- Music player --- #
+        music_heading = QLabel("Music player")
+        music_heading.setStyleSheet("font-weight: 700; margin-top: 8px;")
+        form.addRow(music_heading)
+
+        self.crossfade_spin = QDoubleSpinBox()
+        self.crossfade_spin.setDecimals(1)
+        self.crossfade_spin.setRange(0.0, MAX_CROSSFADE)
+        self.crossfade_spin.setSingleStep(0.5)
+        self.crossfade_spin.setSuffix(" s")
+        self.crossfade_spin.setSpecialValueText("Off (gapless)")
+        self.crossfade_spin.setValue(
+            safe_float(self._config.get("music_crossfade"), 0.0, 0.0, MAX_CROSSFADE)
+        )
+        self.crossfade_spin.setToolTip(
+            "Fade the end of one track into the next.\n"
+            "At Off, playback is gapless when the tracks allow it."
+        )
+        self.gapless_check = QCheckBox("Gapless playback")
+        self.gapless_check.setChecked(
+            bool(self._config.get("music_gapless", True))
+        )
+        self.gapless_check.setToolTip(
+            "Decode the next track in advance so albums play without a gap."
+        )
+        crossfade_row = QHBoxLayout()
+        crossfade_row.addWidget(self.crossfade_spin)
+        crossfade_row.addWidget(self.gapless_check)
+        crossfade_row.addStretch(1)
+        form.addRow("Crossfade:", crossfade_row)
+
+        self.replaygain_check = QCheckBox("ReplayGain")
+        self.replaygain_check.setChecked(
+            bool(self._config.get("music_replaygain", True))
+        )
+        self.replaygain_check.setToolTip(
+            "Even out loudness using ReplayGain tags when present."
+        )
+        self.artwork_check = QCheckBox("Fetch missing artwork")
+        self.artwork_check.setChecked(
+            bool(self._config.get("music_fetch_artwork", True))
+        )
+        self.artwork_check.setToolTip(
+            "Look up missing cover art online and cache it locally."
+        )
+        self.music_videos_check = QCheckBox("Include videos")
+        self.music_videos_check.setChecked(
+            bool(self._config.get("music_include_videos", False))
+        )
+        self.music_videos_check.setToolTip(
+            "Show downloaded video files in the music library as well."
+        )
+        music_options = QHBoxLayout()
+        music_options.addWidget(self.replaygain_check)
+        music_options.addWidget(self.artwork_check)
+        music_options.addWidget(self.music_videos_check)
+        music_options.addStretch(1)
+        form.addRow("", music_options)
+
         # --- Subtitles --- #
         self.subs_edit = QLineEdit(self._config.get("subs", ""))
         self.subs_edit.setPlaceholderText("e.g. en,fr (blank = no subtitles)")
@@ -2866,6 +2977,11 @@ class SettingsDialog(QDialog):
             "browser_ask_before_download": self.browser_ask_check.isChecked(),
             "close_to_tray": self.close_to_tray_check.isChecked(),
             "start_with_windows": self.startup_check.isChecked(),
+            "music_crossfade": round(self.crossfade_spin.value(), 1),
+            "music_gapless": self.gapless_check.isChecked(),
+            "music_replaygain": self.replaygain_check.isChecked(),
+            "music_fetch_artwork": self.artwork_check.isChecked(),
+            "music_include_videos": self.music_videos_check.isChecked(),
         }
 
 
@@ -2910,13 +3026,18 @@ class MainWindow(QMainWindow):
         self._queued_browser: Optional[dict] = None
         self._tray: Optional[QSystemTrayIcon] = None
         self._tray_menu: Optional[QMenu] = None
+        self._tray_now_action: Optional[QAction] = None
+        self._tray_play_action: Optional[QAction] = None
         self._tray_hint_shown = False
         self._bridge: Optional[BridgeServer] = None
+        self.music: Optional[MusicController] = None
+        self._music_loaded = False
+        self._base_window_title = "YT Playlist — Mister Download Manager"
 
         self._mono_font = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
         self._mono_font.setPointSize(9)
 
-        self.setWindowTitle("YT Playlist — Mister Download Manager")
+        self.setWindowTitle(self._base_window_title)
         self.resize(1180, 760)
         self.setMinimumSize(940, 620)
 
@@ -2945,6 +3066,7 @@ class MainWindow(QMainWindow):
         self._preview.apply_theme(self._tokens)
 
         self._build_ui()
+        self._setup_music()
         self._apply_theme()
         self._refresh_mdm_state()
         self._refresh_summary()
@@ -2977,6 +3099,23 @@ class MainWindow(QMainWindow):
         quit_action = QAction("Quit", menu)
         quit_action.triggered.connect(self._quit_from_tray)
         menu.addAction(show_action)
+        if self.music is not None:
+            menu.addSeparator()
+            self._tray_now_action = QAction("Nothing playing", menu)
+            self._tray_now_action.setEnabled(False)
+            current_title = self.music.player.title_label.text().strip()
+            if current_title and current_title != "Nothing playing":
+                self._tray_now_action.setText(current_title)
+            menu.addAction(self._tray_now_action)
+            self._tray_play_action = QAction("Play", menu)
+            self._tray_play_action.triggered.connect(self._tray_toggle_music)
+            previous_action = QAction("Previous", menu)
+            previous_action.triggered.connect(self._tray_previous_music)
+            next_action = QAction("Next", menu)
+            next_action.triggered.connect(self._tray_next_music)
+            menu.addAction(self._tray_play_action)
+            menu.addAction(previous_action)
+            menu.addAction(next_action)
         menu.addSeparator()
         menu.addAction(quit_action)
         self._tray.setContextMenu(menu)
@@ -3004,6 +3143,18 @@ class MainWindow(QMainWindow):
     def _quit_from_tray(self) -> None:
         self._quitting = True
         self.close()
+
+    def _tray_toggle_music(self, *_args) -> None:
+        if self.music is not None:
+            self.music.toggle_play()
+
+    def _tray_previous_music(self, *_args) -> None:
+        if self.music is not None:
+            self.music.previous_track()
+
+    def _tray_next_music(self, *_args) -> None:
+        if self.music is not None:
+            self.music.next_track()
 
     def _notify_tray(self, title: str, message: str) -> None:
         if self._tray is not None:
@@ -3174,8 +3325,20 @@ class MainWindow(QMainWindow):
         url_row.addWidget(quality_label)
         url_row.addWidget(self.quality_combo)
         url_row.addWidget(self.output_btn)
-        header_layout.addLayout(url_row)
         layout.addWidget(header)
+
+        self.downloads_page = QWidget()
+        downloads_layout = QVBoxLayout(self.downloads_page)
+        downloads_layout.setContentsMargins(0, 0, 0, 0)
+        downloads_layout.setSpacing(10)
+
+        url_card = QFrame()
+        url_card.setObjectName("headerCard")
+        url_card_layout = QVBoxLayout(url_card)
+        url_card_layout.setContentsMargins(14, 10, 14, 10)
+        url_card_layout.setSpacing(0)
+        url_card_layout.addLayout(url_row)
+        downloads_layout.addWidget(url_card)
 
         self.banner = QLabel()
         self.banner.setObjectName("banner")
@@ -3183,7 +3346,7 @@ class MainWindow(QMainWindow):
         self.banner.setTextFormat(Qt.TextFormat.RichText)
         self.banner.linkActivated.connect(self._open_settings)
         self.banner.hide()
-        layout.addWidget(self.banner)
+        downloads_layout.addWidget(self.banner)
 
         self.summary_card = QFrame()
         self.summary_card.setObjectName("summaryCard")
@@ -3204,7 +3367,7 @@ class MainWindow(QMainWindow):
         summary_layout.addLayout(summary_text, 1)
         summary_layout.addWidget(self.summary_badge, 0, Qt.AlignmentFlag.AlignVCenter)
         self.summary_card.hide()
-        layout.addWidget(self.summary_card)
+        downloads_layout.addWidget(self.summary_card)
 
         filter_row = QHBoxLayout()
         filter_row.setSpacing(10)
@@ -3226,7 +3389,7 @@ class MainWindow(QMainWindow):
         filter_row.addStretch(1)
         filter_row.addWidget(self.hide_long_check)
         filter_row.addWidget(self.filter_count)
-        layout.addLayout(filter_row)
+        downloads_layout.addLayout(filter_row)
 
         self.table = PlaylistTable(0, 6)
         self.table.setHorizontalHeaderLabels(
@@ -3283,7 +3446,7 @@ class MainWindow(QMainWindow):
         self.table.hover_left.connect(self._hide_preview)
         header_view.geometriesChanged.connect(self._position_header_check)
         header_view.sectionResized.connect(lambda *_: self._position_header_check())
-        layout.addWidget(self.table, 1)
+        downloads_layout.addWidget(self.table, 1)
 
         self.footer_card = QFrame()
         self.footer_card.setObjectName("footerCard")
@@ -3329,8 +3492,20 @@ class MainWindow(QMainWindow):
         footer_controls.addWidget(self.open_btn)
         footer_controls.addWidget(self.clear_btn)
         footer_layout.addLayout(footer_controls)
-        layout.addWidget(self.footer_card)
+        downloads_layout.addWidget(self.footer_card)
         self.footer_card.installEventFilter(self)
+
+        self.tabs = QTabWidget()
+        self.tabs.setObjectName("mainTabs")
+        self.tabs.setDocumentMode(True)
+        self.tabs.setUsesScrollButtons(True)
+        self.tabs.addTab(self.downloads_page, "Downloads")
+        layout.addWidget(self.tabs, 1)
+
+        self._player_layout = QVBoxLayout()
+        self._player_layout.setContentsMargins(0, 0, 0, 0)
+        self._player_layout.setSpacing(0)
+        layout.addLayout(self._player_layout)
 
         self.statusBar().showMessage("Ready")
         self._update_output_button()
@@ -3341,12 +3516,133 @@ class MainWindow(QMainWindow):
     def _update_toast_margin(self) -> None:
         if not hasattr(self, "_toast"):
             return
-        self._toast.set_bottom_offset(self.footer_card.height() + 28)
+        root = self.centralWidget()
+        if root is None:
+            return
+        obstacle_top: Optional[int] = None
+        if self.music is not None and self.music.player.isVisible():
+            obstacle_top = self.music.player.mapTo(root, QPoint(0, 0)).y()
+        if (
+            hasattr(self, "tabs")
+            and self.tabs.currentWidget() is getattr(self, "downloads_page", None)
+            and self.footer_card.isVisible()
+        ):
+            footer_top = self.footer_card.mapTo(root, QPoint(0, 0)).y()
+            obstacle_top = (
+                footer_top if obstacle_top is None else min(obstacle_top, footer_top)
+            )
+        if obstacle_top is None:
+            offset = 18
+        else:
+            offset = max(18, root.height() - obstacle_top + 10)
+        self._toast.set_bottom_offset(offset)
 
     def eventFilter(self, obj, event) -> bool:  # noqa: N802 - Qt naming
-        if obj is self.footer_card and event.type() == QEvent.Type.Resize:
+        if event.type() == QEvent.Type.Resize and (
+            obj is self.footer_card
+            or (self.music is not None and obj is self.music.player)
+        ):
             self._update_toast_margin()
         return super().eventFilter(obj, event)
+
+    # -- music player -------------------------------------------------------
+    def _setup_music(self) -> None:
+        try:
+            self.music = MusicController(
+                self.config,
+                config_dir(),
+                self._tokens,
+                ffmpeg_path=find_ffmpeg(),
+                parent=self,
+            )
+        except Exception as exc:  # noqa: BLE001 - music is optional
+            LOG.exception("Could not start the music player")
+            page = QWidget()
+            page_layout = QVBoxLayout(page)
+            page_layout.setContentsMargins(24, 24, 24, 24)
+            label = QLabel(
+                "The music player could not start.\n\n"
+                f"{type(exc).__name__}: {exc}\n\n"
+                "Check that numpy, tinytag and PyQt6 QtMultimedia are installed."
+            )
+            label.setWordWrap(True)
+            label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            page_layout.addWidget(label)
+            self.tabs.addTab(page, "Music")
+            self._toast.show_message("The music player could not start.", "error")
+            return
+
+        self.tabs.addTab(self.music.tab, "Music")
+        self._player_layout.addWidget(self.music.player)
+        self.music.player.installEventFilter(self)
+        self.music.notify.connect(self._on_music_notify)
+        self.music.now_playing_changed.connect(self._on_music_now_playing)
+        self.music.playback_state.connect(self._on_music_playback_state)
+        self.music.show_main_requested.connect(self._show_music_from_mini)
+        self.tabs.currentChanged.connect(self._on_main_tab_changed)
+        self._update_toast_margin()
+
+    def _on_main_tab_changed(self, index: int) -> None:
+        self._update_toast_margin()
+        if (
+            self.music is not None
+            and not self._music_loaded
+            and self.tabs.widget(index) is self.music.tab
+        ):
+            self._music_loaded = True
+            self.music.schedule_refresh(150)
+
+    def _on_music_notify(self, message: str, kind: str) -> None:
+        if kind not in ("success", "info", "warning", "error"):
+            kind = "info"
+        self._toast.show_message(message, kind)
+        self.statusBar().showMessage(message, 5000)
+
+    def _on_music_now_playing(self, title: str, artist: str) -> None:
+        title = str(title or "").strip()
+        artist = str(artist or "").strip()
+        label = f"{title} — {artist}" if title and artist else title
+        if self._tray_now_action is not None:
+            self._tray_now_action.setText(elide_text(label or "Nothing playing", 52))
+        if self._tray is not None:
+            self._tray.setToolTip(
+                f"{label} — {APP_NAME}" if label else self._base_window_title
+            )
+        if label:
+            self.setWindowTitle(f"{elide_text(label, 80)} — YT Playlist MDM")
+        else:
+            self.setWindowTitle(self._base_window_title)
+
+    def _on_music_playback_state(self, state: str) -> None:
+        if self._tray_play_action is None:
+            return
+        if state == "playing":
+            self._tray_play_action.setText("Pause")
+        elif state == "paused":
+            self._tray_play_action.setText("Resume")
+        else:
+            self._tray_play_action.setText("Play")
+
+    def _show_music_from_mini(self) -> None:
+        self._show_from_tray()
+        if self.music is not None:
+            self.tabs.setCurrentWidget(self.music.tab)
+
+    def _play_music_key(self, key: str, mode: str = "play") -> None:
+        path = self._paths.get(key, "")
+        if self.music is None:
+            self._toast.show_message("The music player is not available.", "warning")
+            return
+        if not path or not Path(path).is_file():
+            self._toast.show_message("The downloaded file was not found.", "warning")
+            return
+        self.tabs.setCurrentWidget(self.music.tab)
+        if mode == "play":
+            self.music.play_paths([path], 0)
+        elif mode == "next":
+            self.music.queue_paths([path], play_next=True)
+        else:
+            self.music.queue_paths([path])
 
     # -- config-driven labels ----------------------------------------------
     def _update_output_button(self) -> None:
@@ -3438,6 +3734,8 @@ class MainWindow(QMainWindow):
         self._update_theme_button()
         self._preview.apply_theme(self._tokens)
         self._toast.set_theme(self._tokens)
+        if self.music is not None:
+            self.music.apply_theme(self._tokens)
         self._style_engine_label()
         self._refresh_banner()
         self._rebuild_table()
@@ -4179,6 +4477,8 @@ class MainWindow(QMainWindow):
             return
         self._set_busy(False)
         self._refresh_footer()
+        if self.music is not None:
+            self.music.schedule_refresh(1200)
         if not self._items:
             return
         total = len(self._order)
@@ -4277,6 +4577,23 @@ class MainWindow(QMainWindow):
             reveal_action.triggered.connect(
                 lambda _=False, k=key: self._reveal_file(k)
             )
+            if self.music is not None:
+                menu.addSeparator()
+                play_music = menu.addAction("Play in Music")
+                play_music.setEnabled(exists)
+                play_music.triggered.connect(
+                    lambda _=False, k=key: self._play_music_key(k, "play")
+                )
+                queue_music = menu.addAction("Add to Music Queue")
+                queue_music.setEnabled(exists)
+                queue_music.triggered.connect(
+                    lambda _=False, k=key: self._play_music_key(k, "queue")
+                )
+                queue_next = menu.addAction("Play Next in Music")
+                queue_next.setEnabled(exists)
+                queue_next.triggered.connect(
+                    lambda _=False, k=key: self._play_music_key(k, "next")
+                )
 
         if error:
             menu.addSeparator()
@@ -4447,6 +4764,7 @@ class MainWindow(QMainWindow):
             return
         values = dialog.values()
         start_with_windows = bool(values.pop("start_with_windows", False))
+        old_output = str(self.config.get("output_dir", "") or "")
         self.config.data.update(values)
         self.config.save()
         set_start_with_windows(start_with_windows)
@@ -4454,6 +4772,10 @@ class MainWindow(QMainWindow):
         self._update_output_button()
         self._sync_quality_combo()
         self._apply_theme()
+        if self.music is not None:
+            self.music.apply_settings()
+            if old_output != str(self.config.get("output_dir", "") or ""):
+                self.music.on_output_dir_changed()
         self.statusBar().showMessage("Settings saved")
         if self._download_active:
             self._toast.show_message(
@@ -4471,6 +4793,8 @@ class MainWindow(QMainWindow):
         self.config.data["output_dir"] = path
         self.config.save()
         self._update_output_button()
+        if self.music is not None:
+            self.music.on_output_dir_changed()
         self.statusBar().showMessage("Output folder changed")
         self._toast.show_message("Download folder updated", "info")
 
@@ -4629,6 +4953,8 @@ class MainWindow(QMainWindow):
                 # Qt aborts the process if a running QThread is destroyed.
                 self._fetcher.terminate()
                 self._fetcher.wait(1000)
+        if self.music is not None:
+            self.music.shutdown()
         try:
             self.config.save()
         except OSError:

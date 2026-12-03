@@ -70,6 +70,16 @@ Download and media helpers
   License: MPL-2.0
   https://github.com/certifi/python-certifi
 
+- NumPy
+  Copyright the NumPy developers
+  License: BSD-3-Clause
+  https://numpy.org/
+
+- tinytag
+  Copyright the tinytag contributors
+  License: MIT
+  https://github.com/tinytag/tinytag
+
 Build tooling (not part of the application runtime)
 ---------------------------------------------------
 - PyInstaller

@@ -386,3 +386,30 @@ def test_settings_dialog_has_browser_options(window):
     assert values["browser_ask_before_download"] is False
     assert values["close_to_tray"] is True
     assert "start_with_windows" in values
+
+
+def test_music_tab_and_player_are_integrated(window):
+    assert window.music is not None
+    assert window.tabs.count() == 2
+    assert window.tabs.tabText(0) == "Downloads"
+    assert window.tabs.tabText(1) == "Music"
+    assert window.tabs.widget(1) is window.music.tab
+    assert window._player_layout.indexOf(window.music.player) >= 0
+    assert window.music.player.parent() is not None
+
+
+def test_settings_dialog_has_music_options(window):
+    dialog = app.SettingsDialog(dict(window.config.data), window)
+    values = dialog.values()
+    assert values["music_crossfade"] == 0.0
+    assert values["music_gapless"] is True
+    assert values["music_replaygain"] is True
+    assert values["music_fetch_artwork"] is True
+    assert values["music_include_videos"] is False
+    dialog.crossfade_spin.setValue(3.5)
+    dialog.gapless_check.setChecked(False)
+    dialog.music_videos_check.setChecked(True)
+    changed = dialog.values()
+    assert changed["music_crossfade"] == 3.5
+    assert changed["music_gapless"] is False
+    assert changed["music_include_videos"] is True
